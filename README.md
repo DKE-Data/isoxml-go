@@ -32,7 +32,7 @@ func (s *AllocationStamp) StartTime(loc *time.Location) (time.Time, error)
 func (s *AllocationStamp) StopTime(loc *time.Location) (time.Time, error)
 ```
 
-Tehse methods would return native `time.Time` values for `Start` and `Stop` fields correspondingly.
+These methods would return native `time.Time` values for `Start` and `Stop` fields correspondingly.
 An important note: these methods take optional `*time.Location` parameter, which allows to specify timezone for parsing timestamps.
 This is because ISO8601 timestamps can be either timezone-aware (with `Z` suffix or timezone offset) or timezone-naive (without any timezone information). 
 In the latter case, library will assume that timestamps are in the timezone specified by `loc` parameter, and if it is `nil` lirary would not make any assumptions in regards to timezone and would return an error to avoid hard-to-debug timestamp bugs.
