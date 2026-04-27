@@ -1,0 +1,41 @@
+package isoxml
+
+// VTColourARGB converts an ISO 11783-6 VT palette index to 0xAARRGGBB
+// with alpha fixed to 0xFF (the VT palette defines no alpha).
+func VTColourARGB(i uint8) uint32 {
+	var r, g, b uint8
+	switch {
+	case i < 16:
+		e := vtBase16[i]
+		r, g, b = e[0], e[1], e[2]
+	case i < 232:
+		levels := [6]uint8{0x00, 0x33, 0x66, 0x99, 0xCC, 0xFF}
+		n := int(i) - 16
+		r = levels[n/36]
+		g = levels[(n/6)%6]
+		b = levels[n%6]
+	default: // 232..255
+		grey := uint8(8 + 10*(int(i)-232))
+		r, g, b = grey, grey, grey
+	}
+	return 0xFF<<24 | uint32(r)<<16 | uint32(g)<<8 | uint32(b)
+}
+
+var vtBase16 = [16][3]uint8{
+	{0x00, 0x00, 0x00}, // 0  Black
+	{0xFF, 0xFF, 0xFF}, // 1  White
+	{0x00, 0x99, 0x00}, // 2  Green
+	{0x00, 0x99, 0x99}, // 3  Teal
+	{0x99, 0x00, 0x00}, // 4  Maroon
+	{0x99, 0x00, 0x99}, // 5  Purple
+	{0x99, 0x99, 0x00}, // 6  Olive
+	{0xCC, 0xCC, 0xCC}, // 7  Silver
+	{0x99, 0x99, 0x99}, // 8  Grey
+	{0x00, 0x00, 0xFF}, // 9  Blue
+	{0x00, 0xFF, 0x00}, // 10 Lime
+	{0x00, 0xFF, 0xFF}, // 11 Cyan
+	{0xFF, 0x00, 0x00}, // 12 Red
+	{0xFF, 0x00, 0xFF}, // 13 Magenta
+	{0xFF, 0xFF, 0x00}, // 14 Yellow
+	{0x00, 0x00, 0x99}, // 15 Navy
+}
