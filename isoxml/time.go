@@ -4,17 +4,30 @@ import "time"
 
 // Time records a time event on a Task or inside a TimeLog template: a Start
 // (xs:dateTime), an optional Stop or Duration (seconds) making the interval
-// finite, a Type code (1=Planned, 2=Preliminary, 4=Effective, 5=Ineffective,
-// 6=Repair, 7=Clearing, 8=Powered Down; 3 deprecated), up to two Positions
-// marking start/stop locations, and a list of DataLogValue samples.
+// finite, a Type (see TimeType), up to two Positions marking start/stop
+// locations, and a list of DataLogValue samples.
 type Time struct {
 	Start        string           `xml:"A,attr"`
 	Stop         string           `xml:"B,attr,omitempty"`
 	Duration     uint64           `xml:"C,attr,omitempty"`
-	Type         string           `xml:"D,attr"`
+	Type         TimeType         `xml:"D,attr"`
 	Position     []*Position      `xml:"PTN,omitempty"`
 	DataLogValue []*DataLogValue  `xml:"DLV,omitempty"`
 }
+
+// TimeType classifies a Time entry. ISO 11783-10:2015 §D.48.
+type TimeType string
+
+const (
+	TimeTypePlanned     TimeType = "1" // FMIS-supplied schedule (planned start/stop or duration); max one per Task
+	TimeTypePreliminary TimeType = "2" // recorded preliminary work time (e.g. setup, manoeuvring) — see Annex G
+	TimeTypePreparation TimeType = "3" // DEPRECATED in v4 — added no detail beyond Preliminary; still emitted by older producers, so kept here for round-trip parsing
+	TimeTypeEffective   TimeType = "4" // recorded productive task time; the catch-all when the MICS does not break time down further
+	TimeTypeIneffective TimeType = "5" // recorded non-productive time within the task (e.g. waiting)
+	TimeTypeRepair      TimeType = "6" // recorded repair / maintenance time
+	TimeTypeClearing    TimeType = "7" // recorded clearing time (e.g. unblocking, cleaning)
+	TimeTypePoweredDown TimeType = "8" // v4+ — machine of which the TC is a part was powered down
+)
 
 // StartTime parses the Start xs:dateTime attribute into a time.Time.
 //

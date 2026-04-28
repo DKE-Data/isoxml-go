@@ -9,31 +9,55 @@ import (
 )
 
 type ISO11783TaskData struct {
-	XMLName                            xml.Name             `xml:"ISO11783_TaskData"`
-	VersionMajorAttr                   string               `xml:"VersionMajor,attr"`
-	VersionMinorAttr                   string               `xml:"VersionMinor,attr"`
-	ManagementSoftwareManufacturerAttr string               `xml:"ManagementSoftwareManufacturer,attr"`
-	ManagementSoftwareVersionAttr      string               `xml:"ManagementSoftwareVersion,attr"`
-	TaskControllerManufacturerAttr     string               `xml:"TaskControllerManufacturer,attr,omitempty"`
-	TaskControllerVersionAttr          string               `xml:"TaskControllerVersion,attr,omitempty"`
-	DataTransferOriginAttr             string               `xml:"DataTransferOrigin,attr"`
-	CCT                                []*CodedComment      `xml:"CCT,omitempty"`
-	CCG                                []*CodedCommentGroup `xml:"CCG,omitempty"`
-	CLD                                []*ColourLegend      `xml:"CLD,omitempty"`
-	CTP                                []*CropType          `xml:"CTP,omitempty"`
-	CPC                                []*CulturalPractice  `xml:"CPC,omitempty"`
-	Customer                           []*Customer          `xml:"CTR,omitempty"`
-	Farm                               []*Farm              `xml:"FRM,omitempty"`
-	DVC                                []*Device            `xml:"DVC,omitempty"`
-	OTQ                                []*OperationTechnique `xml:"OTQ,omitempty"`
-	Partfield                          []*Partfield         `xml:"PFD,omitempty"`
-	Product                            []*Product           `xml:"PDT,omitempty"`
-	ProductGroup                       []*ProductGroup      `xml:"PGP,omitempty"`
-	Task                               []*Task              `xml:"TSK,omitempty"`
-	ValuePresentation                  []*ValuePresentation `xml:"VPN,omitempty"`
-	WKR                                []*Worker            `xml:"WKR,omitempty"`
+	XMLName                            xml.Name                 `xml:"ISO11783_TaskData"`
+	VersionMajorAttr                   VersionMajor             `xml:"VersionMajor,attr"`
+	VersionMinorAttr                   string                   `xml:"VersionMinor,attr"`
+	ManagementSoftwareManufacturerAttr string                   `xml:"ManagementSoftwareManufacturer,attr"`
+	ManagementSoftwareVersionAttr      string                   `xml:"ManagementSoftwareVersion,attr"`
+	TaskControllerManufacturerAttr     string                   `xml:"TaskControllerManufacturer,attr,omitempty"`
+	TaskControllerVersionAttr          string                   `xml:"TaskControllerVersion,attr,omitempty"`
+	DataTransferOriginAttr             DataTransferOrigin       `xml:"DataTransferOrigin,attr"`
+	CCT                                []*CodedComment          `xml:"CCT,omitempty"`
+	CCG                                []*CodedCommentGroup     `xml:"CCG,omitempty"`
+	CLD                                []*ColourLegend          `xml:"CLD,omitempty"`
+	CTP                                []*CropType              `xml:"CTP,omitempty"`
+	CPC                                []*CulturalPractice      `xml:"CPC,omitempty"`
+	Customer                           []*Customer              `xml:"CTR,omitempty"`
+	Farm                               []*Farm                  `xml:"FRM,omitempty"`
+	DVC                                []*Device                `xml:"DVC,omitempty"`
+	OTQ                                []*OperationTechnique    `xml:"OTQ,omitempty"`
+	Partfield                          []*Partfield             `xml:"PFD,omitempty"`
+	Product                            []*Product               `xml:"PDT,omitempty"`
+	ProductGroup                       []*ProductGroup          `xml:"PGP,omitempty"`
+	Task                               []*Task                  `xml:"TSK,omitempty"`
+	ValuePresentation                  []*ValuePresentation     `xml:"VPN,omitempty"`
+	WKR                                []*Worker                `xml:"WKR,omitempty"`
 	XFR                                []*ExternalFileReference `xml:"XFR,omitempty"`
 }
+
+// DataTransferOrigin identifies which system most recently generated this
+// data transfer file set. ISO 11783-10:2015 §D.32.
+type DataTransferOrigin string
+
+const (
+	DataTransferOriginFMIS DataTransferOrigin = "1" // Farm Management Information System (the office-side software)
+	DataTransferOriginMICS DataTransferOrigin = "2" // Mobile Implement Control System (the in-cab task controller)
+)
+
+// VersionMajor is the major release number of ISO 11783-10 that the file
+// claims to meet. ISO 11783-10:2015 §D.32. The same set of tokens is reused
+// by TaskControllerCapabilities.VersionNumber (§D.47) and the LinkList root
+// (§E.2 — LinkList currently allows only "4"). Tokens label stages of the
+// standard's publication lifecycle, not feature levels.
+type VersionMajor string
+
+const (
+	VersionMajorDIS    VersionMajor = "0" // DIS — Draft International Standard
+	VersionMajorFDIS1  VersionMajor = "1" // FDIS.1 — Final Draft International Standard, first edition
+	VersionMajorFDIS2  VersionMajor = "2" // FDIS.2 — first edition published as an International Standard
+	VersionMajorE2DIS  VersionMajor = "3" // E2.DIS — second edition Draft International Standard
+	VersionMajorE2FDIS VersionMajor = "4" // E2.FDIS — second edition Final Draft International Standard (the version most modern files use)
+)
 
 var (
 	ErrFilePathEmpty = errors.New("file path cannot be empty")

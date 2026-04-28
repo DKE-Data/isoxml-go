@@ -6,12 +6,21 @@ import "time"
 // stop or duration, an allocation type (planned or effective), and optionally
 // up to two Position elements marking the start and stop.
 type AllocationStamp struct {
-	Start    string    `xml:"A,attr"`
-	Stop     string    `xml:"B,attr,omitempty"`
-	Duration uint64    `xml:"C,attr,omitempty"`
-	Type     string    `xml:"D,attr"`
-	Position *Position `xml:"PTN,omitempty"`
+	Start    string              `xml:"A,attr"`
+	Stop     string              `xml:"B,attr,omitempty"`
+	Duration uint64              `xml:"C,attr,omitempty"`
+	Type     AllocationStampType `xml:"D,attr"`
+	Position *Position           `xml:"PTN,omitempty"`
 }
+
+// AllocationStampType classifies an AllocationStamp. ISO 11783-10:2015 §D.2.
+// Note the spec defines only values 1 and 4 — there is no value 2 or 3 here.
+type AllocationStampType string
+
+const (
+	AllocationStampTypePlanned   AllocationStampType = "1" // supplied by FMIS (office-side scheduling)
+	AllocationStampTypeEffective AllocationStampType = "4" // recorded by MICS (the actual allocation that happened in the field)
+)
 
 // StartTime parses the Start xs:dateTime attribute into a time.Time.
 //

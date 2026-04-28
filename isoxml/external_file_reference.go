@@ -6,6 +6,14 @@ package isoxml
 // type of top-level element may be specified. Recursive use of XFR or XFC
 // elements is not permitted.
 type ExternalFileReference struct {
-	Filename string `xml:"A,attr"`
-	Filetype string `xml:"B,attr"`
+	Filename string           `xml:"A,attr"`
+	Filetype ExternalFileType `xml:"B,attr"`
 }
+
+// ExternalFileType selects the format of an externally referenced file.
+// ISO 11783-10:2015 §D.55. Only one value is currently defined.
+type ExternalFileType string
+
+const (
+	ExternalFileTypeXML ExternalFileType = "1"
+)

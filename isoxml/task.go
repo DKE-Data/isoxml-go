@@ -7,7 +7,7 @@ type Task struct {
 	FarmIdRef                     string           `xml:"D,attr,omitempty"`
 	PartfieldIdRef                string           `xml:"E,attr,omitempty"`
 	ResponsibleWorkerIdRef        string           `xml:"F,attr,omitempty"`
-	TaskStatus                    string           `xml:"G,attr"`
+	TaskStatus                    TaskStatus       `xml:"G,attr"`
 	DefaultTreatmentZoneCode      uint8            `xml:"H,attr,omitempty"`
 	PositionLostTreatmentZoneCode uint8            `xml:"I,attr,omitempty"`
 	OutOfFieldTreatmentZoneCode   uint8            `xml:"J,attr,omitempty"`
@@ -23,6 +23,18 @@ type Task struct {
 	TimeLog                       []*TimeLog       `xml:"TLG,omitempty"`
 	Grid                          []*Grid          `xml:"GRD,omitempty"`
 }
+
+// TaskStatus is the lifecycle state of a Task. ISO 11783-10:2015 §D.46.
+type TaskStatus string
+
+const (
+	TaskStatusPlanned   TaskStatus = "1" // scheduled but not yet started
+	TaskStatusRunning   TaskStatus = "2" // currently being executed by the TC
+	TaskStatusPaused    TaskStatus = "3" // temporarily halted; can be resumed (status returns to Running)
+	TaskStatusCompleted TaskStatus = "4" // finished — terminal
+	TaskStatusTemplate  TaskStatus = "5" // v4+ — on start, the TC creates a copy and runs the copy; the template is not executed itself
+	TaskStatusCanceled  TaskStatus = "6" // v4+ — abandoned without completing — terminal
+)
 
 const DefaultName = "---"
 
