@@ -21,6 +21,31 @@ func VTColourARGB(i uint8) uint32 {
 	return 0xFF<<24 | uint32(r)<<16 | uint32(g)<<8 | uint32(b)
 }
 
+// ARGBToVTColour returns the VT palette index whose RGB is closest (squared
+// Euclidean distance) to the low 24 bits of argb. The alpha byte is ignored.
+func ARGBToVTColour(argb uint32) uint8 {
+	r := uint8(argb >> 16)
+	g := uint8(argb >> 8)
+	b := uint8(argb)
+	var bestIdx uint8
+	bestDist := -1
+	for i := range 256 {
+		c := VTColourARGB(uint8(i))
+		dr := int(r) - int(uint8(c>>16))
+		dg := int(g) - int(uint8(c>>8))
+		db := int(b) - int(uint8(c))
+		d := dr*dr + dg*dg + db*db
+		if bestDist < 0 || d < bestDist {
+			bestDist = d
+			bestIdx = uint8(i)
+			if d == 0 {
+				break
+			}
+		}
+	}
+	return bestIdx
+}
+
 var vtBase16 = [16][3]uint8{
 	{0x00, 0x00, 0x00}, // 0  Black
 	{0xFF, 0xFF, 0xFF}, // 1  White
