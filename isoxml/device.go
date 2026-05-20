@@ -19,3 +19,8 @@ type Device struct {
 	DeviceProcessData       []*DeviceProcessData `xml:"DPD,omitempty"`
 	DeviceValuePresentation []*DeviceValuePresentation `xml:"DVP,omitempty"`
 }
+
+// ClientNAMEParsed decodes the ClientNAME hex string into a structured NAME.
+func (d *Device) ClientNAMEParsed() (NAME, error) {
+	return ParseNAME(d.ClientNAME)
+}
