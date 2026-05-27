@@ -5,5 +5,9 @@ package isoxml
 type CropType struct {
 	CropTypeId         string `xml:"A,attr"`
 	CropTypeDesignator string `xml:"B,attr"`
-	CropVariety        []*CropVariety `xml:"CVT,omitempty"`
+	// ProductGroupIdRef references a ProductGroup of type "CropType" (PGP),
+	// cross-referencing a commodity with the CropType attribute of a Partfield.
+	// Optional; introduced in ISO 11783-10 version 4.
+	ProductGroupIdRef string         `xml:"C,attr,omitempty"`
+	CropVariety       []*CropVariety `xml:"CVT,omitempty"`
 }
