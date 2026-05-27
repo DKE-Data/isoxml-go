@@ -17,22 +17,22 @@ type ISO11783TaskData struct {
 	TaskControllerManufacturerAttr     string                   `xml:"TaskControllerManufacturer,attr,omitempty"`
 	TaskControllerVersionAttr          string                   `xml:"TaskControllerVersion,attr,omitempty"`
 	DataTransferOriginAttr             DataTransferOrigin       `xml:"DataTransferOrigin,attr"`
-	CCT                                []*CodedComment          `xml:"CCT,omitempty"`
-	CCG                                []*CodedCommentGroup     `xml:"CCG,omitempty"`
-	CLD                                []*ColourLegend          `xml:"CLD,omitempty"`
-	CTP                                []*CropType              `xml:"CTP,omitempty"`
-	CPC                                []*CulturalPractice      `xml:"CPC,omitempty"`
+	CodedComment                       []*CodedComment          `xml:"CCT,omitempty"`
+	CodedCommentGroup                  []*CodedCommentGroup     `xml:"CCG,omitempty"`
+	ColourLegend                       []*ColourLegend          `xml:"CLD,omitempty"`
+	CropType                           []*CropType              `xml:"CTP,omitempty"`
+	CulturalPractice                   []*CulturalPractice      `xml:"CPC,omitempty"`
 	Customer                           []*Customer              `xml:"CTR,omitempty"`
 	Farm                               []*Farm                  `xml:"FRM,omitempty"`
-	DVC                                []*Device                `xml:"DVC,omitempty"`
-	OTQ                                []*OperationTechnique    `xml:"OTQ,omitempty"`
+	Device                             []*Device                `xml:"DVC,omitempty"`
+	OperationTechnique                 []*OperationTechnique    `xml:"OTQ,omitempty"`
 	Partfield                          []*Partfield             `xml:"PFD,omitempty"`
 	Product                            []*Product               `xml:"PDT,omitempty"`
 	ProductGroup                       []*ProductGroup          `xml:"PGP,omitempty"`
 	Task                               []*Task                  `xml:"TSK,omitempty"`
 	ValuePresentation                  []*ValuePresentation     `xml:"VPN,omitempty"`
-	WKR                                []*Worker                `xml:"WKR,omitempty"`
-	XFR                                []*ExternalFileReference `xml:"XFR,omitempty"`
+	Worker                             []*Worker                `xml:"WKR,omitempty"`
+	ExternalFileReference              []*ExternalFileReference `xml:"XFR,omitempty"`
 }
 
 // DataTransferOrigin identifies which system most recently generated this
