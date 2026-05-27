@@ -1,27 +1,27 @@
 package isoxml
 
 type Task struct {
-	TaskId                        string           `xml:"A,attr"`
-	TaskDesignator                string           `xml:"B,attr,omitempty"`
-	CustomerIdRef                 string           `xml:"C,attr,omitempty"`
-	FarmIdRef                     string           `xml:"D,attr,omitempty"`
-	PartfieldIdRef                string           `xml:"E,attr,omitempty"`
-	ResponsibleWorkerIdRef        string           `xml:"F,attr,omitempty"`
-	TaskStatus                    TaskStatus       `xml:"G,attr"`
-	DefaultTreatmentZoneCode      uint8            `xml:"H,attr,omitempty"`
-	PositionLostTreatmentZoneCode uint8            `xml:"I,attr,omitempty"`
-	OutOfFieldTreatmentZoneCode   uint8            `xml:"J,attr,omitempty"`
-	TreatmentZone                 []*TreatmentZone      `xml:"TZN,omitempty"`
-	Time                          []*Time               `xml:"TIM,omitempty"`
-	OperTechPractice              []*OperTechPractice   `xml:"OTP,omitempty"`
-	WorkerAllocation              []*WorkerAllocation   `xml:"WAN,omitempty"`
-	DeviceAllocation              []*DeviceAllocation   `xml:"DAN,omitempty"`
-	Connection                    []*Connection         `xml:"CNN,omitempty"`
-	ProductAllocation             []*ProductAllocation  `xml:"PAN,omitempty"`
-	DataLogTrigger                []*DataLogTrigger     `xml:"DLT,omitempty"`
-	CommentAllocation             []*CommentAllocation  `xml:"CAN,omitempty"`
-	TimeLog                       []*TimeLog            `xml:"TLG,omitempty"`
-	Grid                          []*Grid               `xml:"GRD,omitempty"`
+	TaskId                        string               `xml:"A,attr"`
+	TaskDesignator                string               `xml:"B,attr,omitempty"`
+	CustomerIdRef                 string               `xml:"C,attr,omitempty"`
+	FarmIdRef                     string               `xml:"D,attr,omitempty"`
+	PartfieldIdRef                string               `xml:"E,attr,omitempty"`
+	ResponsibleWorkerIdRef        string               `xml:"F,attr,omitempty"`
+	TaskStatus                    TaskStatus           `xml:"G,attr"`
+	DefaultTreatmentZoneCode      uint8                `xml:"H,attr,omitempty"`
+	PositionLostTreatmentZoneCode uint8                `xml:"I,attr,omitempty"`
+	OutOfFieldTreatmentZoneCode   uint8                `xml:"J,attr,omitempty"`
+	TreatmentZone                 []*TreatmentZone     `xml:"TZN,omitempty"`
+	Time                          []*Time              `xml:"TIM,omitempty"`
+	OperTechPractice              []*OperTechPractice  `xml:"OTP,omitempty"`
+	WorkerAllocation              []*WorkerAllocation  `xml:"WAN,omitempty"`
+	DeviceAllocation              []*DeviceAllocation  `xml:"DAN,omitempty"`
+	Connection                    []*Connection        `xml:"CNN,omitempty"`
+	ProductAllocation             []*ProductAllocation `xml:"PAN,omitempty"`
+	DataLogTrigger                []*DataLogTrigger    `xml:"DLT,omitempty"`
+	CommentAllocation             []*CommentAllocation `xml:"CAN,omitempty"`
+	TimeLog                       []*TimeLog           `xml:"TLG,omitempty"`
+	Grid                          []*Grid              `xml:"GRD,omitempty"`
 }
 
 // TaskStatus is the lifecycle state of a Task. ISO 11783-10:2015 §D.46.
