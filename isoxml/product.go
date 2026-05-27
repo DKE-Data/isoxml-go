@@ -11,6 +11,8 @@ type Product struct {
 	DensityMassPerVolume   string      `xml:"H,attr,omitempty"`
 	DensityMassPerCount    string      `xml:"I,attr,omitempty"`
 	DensityVolumePerCount  string      `xml:"J,attr,omitempty"`
+	// PRN lists the ingredients when ProductType is Mixture or TemporaryMixture.
+	PRN []*ProductRelation `xml:"PRN,omitempty"`
 }
 
 // ProductType selects whether a Product is a single substance or a recipe.
