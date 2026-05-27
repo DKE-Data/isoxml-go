@@ -4,6 +4,6 @@ package isoxml
 // start/stop time and the changes of the worker allocation inside the task
 // pinned by an embedded AllocationStamp.
 type WorkerAllocation struct {
-	WorkerIdRef string           `xml:"A,attr"`
-	ASP         *AllocationStamp `xml:"ASP,omitempty"`
+	WorkerIdRef     string           `xml:"A,attr"`
+	AllocationStamp *AllocationStamp `xml:"ASP,omitempty"`
 }

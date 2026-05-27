@@ -11,17 +11,17 @@ type Task struct {
 	DefaultTreatmentZoneCode      uint8            `xml:"H,attr,omitempty"`
 	PositionLostTreatmentZoneCode uint8            `xml:"I,attr,omitempty"`
 	OutOfFieldTreatmentZoneCode   uint8            `xml:"J,attr,omitempty"`
-	TreatmentZone                 []*TreatmentZone `xml:"TZN,omitempty"`
-	Time                          []*Time          `xml:"TIM,omitempty"`
-	OTP                           []*OperTechPractice `xml:"OTP,omitempty"`
-	WAN                           []*WorkerAllocation `xml:"WAN,omitempty"`
-	DAN                           []*DeviceAllocation `xml:"DAN,omitempty"`
-	CNN                           []*Connection    `xml:"CNN,omitempty"`
-	PAN                           []*ProductAllocation `xml:"PAN,omitempty"`
-	DataLogTrigger                []*DataLogTrigger `xml:"DLT,omitempty"`
-	CAN                           []*CommentAllocation `xml:"CAN,omitempty"`
-	TimeLog                       []*TimeLog       `xml:"TLG,omitempty"`
-	Grid                          []*Grid          `xml:"GRD,omitempty"`
+	TreatmentZone                 []*TreatmentZone      `xml:"TZN,omitempty"`
+	Time                          []*Time               `xml:"TIM,omitempty"`
+	OperTechPractice              []*OperTechPractice   `xml:"OTP,omitempty"`
+	WorkerAllocation              []*WorkerAllocation   `xml:"WAN,omitempty"`
+	DeviceAllocation              []*DeviceAllocation   `xml:"DAN,omitempty"`
+	Connection                    []*Connection         `xml:"CNN,omitempty"`
+	ProductAllocation             []*ProductAllocation  `xml:"PAN,omitempty"`
+	DataLogTrigger                []*DataLogTrigger     `xml:"DLT,omitempty"`
+	CommentAllocation             []*CommentAllocation  `xml:"CAN,omitempty"`
+	TimeLog                       []*TimeLog            `xml:"TLG,omitempty"`
+	Grid                          []*Grid               `xml:"GRD,omitempty"`
 }
 
 // TaskStatus is the lifecycle state of a Task. ISO 11783-10:2015 §D.46.

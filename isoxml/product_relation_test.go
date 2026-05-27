@@ -24,11 +24,11 @@ func TestProductRelationUnmarshal(t *testing.T) {
 	assert.Equal(t, ProductTypeMixture, p.ProductType)
 	assert.Equal(t, "505", p.MixtureRecipeQuantity)
 
-	assert.Len(t, p.PRN, 3)
-	assert.Equal(t, "PDT1", p.PRN[0].ProductIdRef)
-	assert.Equal(t, int64(400), p.PRN[0].QuantityValue)
-	assert.Equal(t, "PDT24", p.PRN[2].ProductIdRef)
-	assert.Equal(t, int64(5), p.PRN[2].QuantityValue)
+	assert.Len(t, p.ProductRelation, 3)
+	assert.Equal(t, "PDT1", p.ProductRelation[0].ProductIdRef)
+	assert.Equal(t, int64(400), p.ProductRelation[0].QuantityValue)
+	assert.Equal(t, "PDT24", p.ProductRelation[2].ProductIdRef)
+	assert.Equal(t, int64(5), p.ProductRelation[2].QuantityValue)
 }
 
 // Round-trips a mixture Product through marshal then unmarshal and checks the
@@ -39,7 +39,7 @@ func TestProductRelationRoundTrip(t *testing.T) {
 		ProductIdDesignator: "liquid_mix_12",
 		QuantityDDI:         "0048",
 		ProductType:         ProductTypeMixture,
-		PRN: []*ProductRelation{
+		ProductRelation: []*ProductRelation{
 			{ProductIdRef: "PDT1", QuantityValue: 400},
 			{ProductIdRef: "PDT2", QuantityValue: 100},
 		},
@@ -50,7 +50,7 @@ func TestProductRelationRoundTrip(t *testing.T) {
 
 	var got Product
 	assert.NoError(t, xml.Unmarshal(out, &got))
-	assert.Equal(t, in.PRN, got.PRN)
+	assert.Equal(t, in.ProductRelation, got.ProductRelation)
 }
 
 // A single Product carries no PRN children and omits the element entirely.
