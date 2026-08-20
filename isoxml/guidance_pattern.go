@@ -10,11 +10,11 @@ type GuidancePattern struct {
 	GuidancePatternOptions              GuidancePatternOptions              `xml:"D,attr,omitempty"`
 	GuidancePatternPropagationDirection GuidancePatternPropagationDirection `xml:"E,attr,omitempty"`
 	GuidancePatternExtension            GuidancePatternExtension            `xml:"F,attr,omitempty"`
-	GuidancePatternHeading              float64                             `xml:"G,attr,omitempty"`
+	GuidancePatternHeading              Decimal                             `xml:"G,attr,omitempty"`
 	GuidancePatternRadius               uint64                              `xml:"H,attr,omitempty"`
 	GuidancePatternGNSSMethod           GuidancePatternGNSSMethod           `xml:"I,attr,omitempty"`
-	GuidancePatternHorizontalAccuracy   float64                             `xml:"J,attr,omitempty"`
-	GuidancePatternVerticalAccuracy     float64                             `xml:"K,attr,omitempty"`
+	GuidancePatternHorizontalAccuracy   Decimal                             `xml:"J,attr,omitempty"`
+	GuidancePatternVerticalAccuracy     Decimal                             `xml:"K,attr,omitempty"`
 	BaseStationIdRef                    string                              `xml:"L,attr,omitempty"`
 	OriginalSRID                        string                              `xml:"M,attr,omitempty"`
 	NumberOfSwathsLeft                  uint64                              `xml:"N,attr,omitempty"`

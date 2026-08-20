@@ -9,12 +9,12 @@ package isoxml
 // together locate the fix in UTC (milliseconds since midnight / days since
 // 1980-01-01).
 type Position struct {
-	PositionNorth      float64        `xml:"A,attr"`
-	PositionEast       float64        `xml:"B,attr"`
+	PositionNorth      Decimal9       `xml:"A,attr"`
+	PositionEast       Decimal9       `xml:"B,attr"`
 	PositionUp         int64          `xml:"C,attr,omitempty"`
 	PositionStatus     PositionStatus `xml:"D,attr"`
-	PDOP               float64        `xml:"E,attr,omitempty"`
-	HDOP               float64        `xml:"F,attr,omitempty"`
+	PDOP               Decimal        `xml:"E,attr,omitempty"`
+	HDOP               Decimal        `xml:"F,attr,omitempty"`
 	NumberOfSatellites uint8          `xml:"G,attr,omitempty"`
 	GpsUtcTime         uint64         `xml:"H,attr,omitempty"`
 	GpsUtcDate         uint16         `xml:"I,attr,omitempty"`
