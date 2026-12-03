@@ -40,7 +40,7 @@ func encodeAll(t *testing.T, header *isoxml.TimeLogHeader, records []*isoxml.Tim
 
 func readHeader(t *testing.T, dir, name string) *isoxml.TimeLogHeader {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(fixtureRoot, dir, name+".XML"))
+	data, err := os.ReadFile(findFile(t, filepath.Join(fixtureRoot, dir), name+".XML"))
 	require.NoError(t, err)
 	header, err := isoxml.ParseTimeLogHeader(bytes.NewReader(data))
 	require.NoError(t, err)
