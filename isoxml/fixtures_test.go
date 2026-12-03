@@ -149,6 +149,17 @@ var fixtures = []struct {
 		},
 	},
 	{
+		dir: "synthetic-timelog",
+		want: fixtureSummary{
+			VersionMajor:                   isoxml.VersionMajorE2FDIS,
+			ManagementSoftwareManufacturer: "isoxml-go test data",
+			TaskControllerManufacturer:     "isoxml-go test data",
+			Tasks:                          1,
+			Devices:                        1,
+			TimeLogs:                       2,
+		},
+	},
+	{
 		dir: "synthetic-version4-elements",
 		want: fixtureSummary{
 			VersionMajor:                   isoxml.VersionMajorE2FDIS,
