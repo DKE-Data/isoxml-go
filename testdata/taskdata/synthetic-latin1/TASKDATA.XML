@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<ISO11783_TaskData VersionMajor="4" VersionMinor="3" ManagementSoftwareManufacturer="isoxml-go Testdaten" ManagementSoftwareVersion="1.0" DataTransferOrigin="1" lang="de-DE">
+    <AFE A="LINKLIST.XML" B="1" C="0000000000000" D="1"/>
+    <CTR A="CTR1" B="Musterbetrieb Grünwiese" G="Großdorf"/>
+    <FRM A="FRM1" B="Hof Süd" F="Großdorf" I="CTR1"/>
+    <PFD A="PFD1" C="Große Äcker" D="125000" E="CTR1" F="FRM1"/>
+    <TSK A="TSK1" B="Düngung Große Äcker" C="CTR1" D="FRM1" E="PFD1" G="1"/>
+    <WKR A="WKR1" B="Fahrer" C="Jörg"/>
+    <XFR A="PDT00001" B="1"/>
+</ISO11783_TaskData>

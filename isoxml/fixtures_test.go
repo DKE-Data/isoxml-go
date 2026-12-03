@@ -128,6 +128,26 @@ var fixtures = []struct {
 			Grids:                          3,
 		},
 	},
+	{
+		dir: "synthetic-latin1",
+		want: fixtureSummary{
+			VersionMajor:                   isoxml.VersionMajorE2FDIS,
+			ManagementSoftwareManufacturer: "isoxml-go Testdaten",
+			Partfields:                     1,
+			Tasks:                          1,
+			ExternalFiles:                  1,
+		},
+	},
+	{
+		dir: "synthetic-version4-elements",
+		want: fixtureSummary{
+			VersionMajor:                   isoxml.VersionMajorE2FDIS,
+			ManagementSoftwareManufacturer: "isoxml-go test data",
+			TaskControllerManufacturer:     "isoxml-go test data",
+			Partfields:                     1,
+			Tasks:                          1,
+		},
+	},
 }
 
 func parseFixture(t *testing.T, dir string) *isoxml.ISO11783TaskData {

@@ -7,6 +7,15 @@ type Point struct {
 	PointEast       Decimal9  `xml:"D,attr"`
 	PointUp         int64     `xml:"E,attr,omitempty"`
 	PointColour     uint8     `xml:"F,attr,omitempty"`
+	PointId         string    `xml:"G,attr,omitempty"`
+	// PointHorizontalAccuracy and PointVerticalAccuracy are the GNSS
+	// accuracy in metres (0 to 65).
+	PointHorizontalAccuracy Decimal `xml:"H,attr,omitempty"`
+	PointVerticalAccuracy   Decimal `xml:"I,attr,omitempty"`
+	// Filename and Filelength name a binary file of points
+	// (PNT[0-9]{5}.BIN) that replaces the attributes of this element.
+	Filename   string `xml:"J,attr,omitempty"`
+	Filelength uint64 `xml:"K,attr,omitempty"`
 }
 
 // PointType classifies the meaning of a Point. ISO 11783-10:2015 §D.38.

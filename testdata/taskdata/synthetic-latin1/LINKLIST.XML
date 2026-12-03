@@ -1,0 +1,10 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<ISO11783LinkList VersionMajor="4" VersionMinor="3" ManagementSoftwareManufacturer="isoxml-go Testdaten" ManagementSoftwareVersion="1.0" DataTransferOrigin="1">
+    <LGP A="LGP1" B="1">
+        <LNK A="PFD1" B="{6f1c2a9e-3b7d-4c51-9a0e-2d8f4b6c1e37}"/>
+        <LNK A="PDT1" B="{0b9d7e44-1a2c-4f8e-b3d5-7c6a9e1f2b40}"/>
+    </LGP>
+    <LGP A="LGP2" B="3" D="https://example.com/" E="Schläge">
+        <LNK A="PFD1" B="https://example.com/fields/1" C="Große Äcker"/>
+    </LGP>
+</ISO11783LinkList>

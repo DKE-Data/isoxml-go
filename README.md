@@ -20,6 +20,24 @@ is not tidy, and verifies the fixture checksums.
 Real-world test fixtures live in [`testdata/`](testdata/README.md); read its rules
 before adding one, because this repository is public.
 
+## Reading a transfer set
+
+`ReadTaskDataSetZip`, `ReadTaskDataSetDir` and `ReadTaskDataSet` (for any `fs.FS`)
+read a whole transfer set: they find `TASKDATA.XML` ignoring case at any depth,
+merge the external files that `XFR` elements refer to, read `LINKLIST.XML`, and
+accept files in ISO-8859-1, ISO-8859-15, windows-1252, US-ASCII and UTF-16 as well
+as UTF-8. Pass `WithMaxXMLBytes` for untrusted uploads.
+
+```go
+set, err := isoxml.ReadTaskDataSetZip(file, size, isoxml.WithMaxXMLBytes(256<<20))
+if err != nil {
+	return err
+}
+for _, ref := range set.BinaryFiles() { // TLG and grid files, not decoded
+	fmt.Println(ref.Kind, ref.Name, ref.BinaryPath)
+}
+```
+
 ## Library Design
 
 The library provides a set of Go structs that mirror the structure of ISOXML taskdata files directly, with struct tags for XML marshaling/unmarshaling. 

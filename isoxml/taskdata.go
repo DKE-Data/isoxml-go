@@ -1,6 +1,7 @@
 package isoxml
 
 import (
+	"bytes"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -9,30 +10,36 @@ import (
 )
 
 type ISO11783TaskData struct {
-	XMLName                            xml.Name                 `xml:"ISO11783_TaskData"`
-	VersionMajorAttr                   VersionMajor             `xml:"VersionMajor,attr"`
-	VersionMinorAttr                   string                   `xml:"VersionMinor,attr"`
-	ManagementSoftwareManufacturerAttr string                   `xml:"ManagementSoftwareManufacturer,attr"`
-	ManagementSoftwareVersionAttr      string                   `xml:"ManagementSoftwareVersion,attr"`
-	TaskControllerManufacturerAttr     string                   `xml:"TaskControllerManufacturer,attr,omitempty"`
-	TaskControllerVersionAttr          string                   `xml:"TaskControllerVersion,attr,omitempty"`
-	DataTransferOriginAttr             DataTransferOrigin       `xml:"DataTransferOrigin,attr"`
-	CodedComment                       []*CodedComment          `xml:"CCT,omitempty"`
-	CodedCommentGroup                  []*CodedCommentGroup     `xml:"CCG,omitempty"`
-	ColourLegend                       []*ColourLegend          `xml:"CLD,omitempty"`
-	CropType                           []*CropType              `xml:"CTP,omitempty"`
-	CulturalPractice                   []*CulturalPractice      `xml:"CPC,omitempty"`
-	Customer                           []*Customer              `xml:"CTR,omitempty"`
-	Farm                               []*Farm                  `xml:"FRM,omitempty"`
-	Device                             []*Device                `xml:"DVC,omitempty"`
-	OperationTechnique                 []*OperationTechnique    `xml:"OTQ,omitempty"`
-	Partfield                          []*Partfield             `xml:"PFD,omitempty"`
-	Product                            []*Product               `xml:"PDT,omitempty"`
-	ProductGroup                       []*ProductGroup          `xml:"PGP,omitempty"`
-	Task                               []*Task                  `xml:"TSK,omitempty"`
-	ValuePresentation                  []*ValuePresentation     `xml:"VPN,omitempty"`
-	Worker                             []*Worker                `xml:"WKR,omitempty"`
-	ExternalFileReference              []*ExternalFileReference `xml:"XFR,omitempty"`
+	XMLName                            xml.Name           `xml:"ISO11783_TaskData"`
+	VersionMajorAttr                   VersionMajor       `xml:"VersionMajor,attr"`
+	VersionMinorAttr                   string             `xml:"VersionMinor,attr"`
+	ManagementSoftwareManufacturerAttr string             `xml:"ManagementSoftwareManufacturer,attr"`
+	ManagementSoftwareVersionAttr      string             `xml:"ManagementSoftwareVersion,attr"`
+	TaskControllerManufacturerAttr     string             `xml:"TaskControllerManufacturer,attr,omitempty"`
+	TaskControllerVersionAttr          string             `xml:"TaskControllerVersion,attr,omitempty"`
+	DataTransferOriginAttr             DataTransferOrigin `xml:"DataTransferOrigin,attr"`
+	// LangAttr is the language of the transfer set as an ISO 639-1 language
+	// code, optionally with an ISO 3166-1 country code ("en", "de-DE").
+	LangAttr                   string                        `xml:"lang,attr,omitempty"`
+	AttachedFile               []*AttachedFile               `xml:"AFE,omitempty"`
+	BaseStation                []*BaseStation                `xml:"BSN,omitempty"`
+	CodedComment               []*CodedComment               `xml:"CCT,omitempty"`
+	CodedCommentGroup          []*CodedCommentGroup          `xml:"CCG,omitempty"`
+	ColourLegend               []*ColourLegend               `xml:"CLD,omitempty"`
+	CropType                   []*CropType                   `xml:"CTP,omitempty"`
+	CulturalPractice           []*CulturalPractice           `xml:"CPC,omitempty"`
+	Customer                   []*Customer                   `xml:"CTR,omitempty"`
+	Farm                       []*Farm                       `xml:"FRM,omitempty"`
+	Device                     []*Device                     `xml:"DVC,omitempty"`
+	OperationTechnique         []*OperationTechnique         `xml:"OTQ,omitempty"`
+	Partfield                  []*Partfield                  `xml:"PFD,omitempty"`
+	Product                    []*Product                    `xml:"PDT,omitempty"`
+	ProductGroup               []*ProductGroup               `xml:"PGP,omitempty"`
+	TaskControllerCapabilities []*TaskControllerCapabilities `xml:"TCC,omitempty"`
+	Task                       []*Task                       `xml:"TSK,omitempty"`
+	ValuePresentation          []*ValuePresentation          `xml:"VPN,omitempty"`
+	Worker                     []*Worker                     `xml:"WKR,omitempty"`
+	ExternalFileReference      []*ExternalFileReference      `xml:"XFR,omitempty"`
 }
 
 // DataTransferOrigin identifies which system most recently generated this
@@ -79,15 +86,17 @@ func ParseTaskData(filePath string) (*ISO11783TaskData, error) {
 }
 
 // UnmarshalTaskData unmarshals TASKDATA.XML bytes into an ISO11783TaskData.
+// The bytes may use any encoding that NewXMLDecoder accepts.
 func UnmarshalTaskData(data []byte) (*ISO11783TaskData, error) {
 	var taskdata ISO11783TaskData
-	if err := xml.Unmarshal(data, &taskdata); err != nil {
+	if err := NewXMLDecoder(bytes.NewReader(data)).Decode(&taskdata); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrParsingXML, err)
 	}
 	return &taskdata, nil
 }
 
-// ReadTaskData unmarshals TASKDATA.XML from an io.Reader.
+// ReadTaskData unmarshals TASKDATA.XML from an io.Reader. The content may use
+// any encoding that NewXMLDecoder accepts.
 func ReadTaskData(r io.Reader) (*ISO11783TaskData, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {

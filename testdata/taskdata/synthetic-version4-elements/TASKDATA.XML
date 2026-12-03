@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ISO11783_TaskData VersionMajor="4" VersionMinor="3" ManagementSoftwareManufacturer="isoxml-go test data" ManagementSoftwareVersion="1.0" TaskControllerManufacturer="isoxml-go test data" TaskControllerVersion="1.0" DataTransferOrigin="2" lang="en">
+    <BSN A="BSN1" B="RTK base" C="52.123456789" D="8.123456789" E="61000"/>
+    <PFD A="PFD1" C="Field 1" D="10000">
+        <PLN A="1" E="PLN1">
+            <LSG A="1" F="LSG1">
+                <PNT A="2" C="52.1000" D="8.1000" G="PNT1" H="0.02" I="0.05"/>
+                <PNT A="2" C="52.1000" D="8.1010"/>
+                <PNT A="2" C="52.1010" D="8.1010"/>
+                <PNT A="2" C="52.1000" D="8.1000"/>
+            </LSG>
+        </PLN>
+        <GGP A="GGP1" B="Main">
+            <GPN A="GPN1" B="AB line" C="1">
+                <LSG A="5">
+                    <PNT A="6" C="52.1002" D="8.1002"/>
+                    <PNT A="7" C="52.1008" D="8.1008"/>
+                </LSG>
+            </GPN>
+        </GGP>
+    </PFD>
+    <TCC A="A00086000C20011A" B="isoxml-go test TC" C="4" D="31" E="1" F="16" G="16"/>
+    <TSK A="TSK1" B="Spraying" E="PFD1" G="4">
+        <CAT A="A00086000C20011A" B="A00084000C200001" C="FF000000406E65" D="FF000000406E66" E="0" F="1" G="0001">
+            <ASP A="2026-05-04T08:00:00Z" D="4"/>
+        </CAT>
+        <GAN A="GGP1">
+            <ASP A="2026-05-04T08:00:00Z" B="2026-05-04T09:30:00Z" D="4"/>
+            <GST A="GGP1" B="GPN1" C="150" D="-20" E="3000">
+                <ASP A="2026-05-04T08:45:00Z" D="4"/>
+            </GST>
+        </GAN>
+    </TSK>
+</ISO11783_TaskData>
