@@ -1,0 +1,11 @@
+[ERROR] TLG00001 [1]: Same timestamp as before
+[ERROR] TLG00001 [40]: Same timestamp as before
+[ERROR] TLG00001 [73]: Same timestamp as before
+[ERROR] TLG00001 [94]: Same timestamp as before
+[ERROR] TLG00001 [115]: Same timestamp as before
+[ERROR] TLG00001 [118]: Same timestamp as before
+[ERROR] TLG00001 [170]: Same timestamp as before
+[ERROR] TLG00001 [296]: Same timestamp as before
+[ERROR] TLG00001 [305]: Same timestamp as before
+[ERROR] TLG00001 [329]: Same timestamp as before
+[ERROR] TLG00001 [333]: Same timestamp as before

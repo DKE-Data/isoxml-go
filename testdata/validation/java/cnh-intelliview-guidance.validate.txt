@@ -1,0 +1,4 @@
+[ERROR] LineString must have at least 2 distinct points
+[ERROR] LineString must have at least 2 distinct points
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).P094_ADDITIONAL(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).P094_XML_VERSION(unknown): Unknown attribute

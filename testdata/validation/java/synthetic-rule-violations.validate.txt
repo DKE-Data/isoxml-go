@@ -1,0 +1,53 @@
+[FATAL] MISSING1.xml: Couldn't find MISSING1.xml
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).AFE(AttachedFile).preserve(enum): Unknown token 3
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).BSN(BSN1).baseStationEast(double): Invalid attribute type
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).BSN(BSN1).baseStationUp(long): Missing attribute
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).CTR(No id).customerId(id): Missing attribute
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).FRM(FRM1).customerIdRef(idref): Couldn't find global reference 'CTR9'
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).CTP(CTP1).productGroupIdRef(idref): Couldn't find global reference 'PGP9'
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).DVC(DVC-1).deviceStructureLabel(hex): Invalid attribute type
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).DVC(DVC-1).deviceLocalizationLabel(hex): Invalid attribute type
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PDT(PDT1).quantityDdi(ddi): Attribute value out of range
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PDT(PDT1).productType(enum): Unknown token 9
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PDT(PDT1).densityMassPerVolume(long): Invalid attribute type
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PDT(PDT1).densityMassPerCount(long): Invalid attribute type
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PDT(PDT2).quantityDdi(ddi): Attribute value out of range
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PDT(PDT2).productType(enum): Attribute value out of range
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PDT(PDT3).productType(enum): Invalid attribute type
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PDT(PDT3).mixtureRecipeQuantity(long): Invalid attribute type
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).VPN(VPN1).colourLegendIdRef(idref): Couldn't find global reference 'CLD9'
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK1).partfieldIdRef(idref): Couldn't find global reference 'PFD9'
+[ERROR] XFC(ExternalFileContents).PFD(PFD3).partfieldDesignator(string): Missing attribute
+[ERROR] LineString must have at least 2 distinct points
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK1).GRD(GRD00001): Couldn't find GRD00001.bin
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).versionMinor(byte): Attribute value out of range
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).managementSoftwareManufacturer(string): Attribute value is too long
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).P123_Extra(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).xmlns:xsi(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).xsi:noNamespaceSchemaLocation(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData): Must not contain more than 1 elements of TCC
+[WARNING] ISO11783_TaskData(ISO11783_TaskData): Unknown element: P123_Extension
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).AFE(AttachedFile).fileType(byte): Attribute value out of range
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).AFE(AttachedFile).filenameWithExtension(string): Attribute value has not the right length
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).BSN(BSN1).baseStationNorth(double): Attribute value out of range
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).CTR(CTR1).customerPostalCode(string): Attribute value is too long
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).CTR(CTR_2).customerId(id): Value format is invalid
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).CTR(Empty id).customerId(id): Value format is invalid
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).CLD(CLD1).defaultColour(byte): Attribute value out of range
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).CLD(CLD1): Contains less than 1 elements of CRG
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).DVC(DVC-1).clientName(hex): Attribute value is too long
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).DVC(DVC2): Contains less than 1 elements of DET
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PDT(PDT1).mixtureRecipeQuantity(long): Attribute value out of range
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).VPN(VPN1).scale(double): Attribute value out of range
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).VPN(VPN1).numberOfDecimals(byte): Attribute value out of range
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).VPN(VPN2).scale(double): Attribute value out of range
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).VPN(VPN3).scale(double): Attribute value out of range
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK1).defaultTreatmentZoneCode(byte): Attribute value out of range
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK1): Unknown element: CTR
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK1): Unknown element: P123_Custom
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK1): Must not contain more than 1 elements of OTP
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).TCC(Second task controller).providedCapabilities(byte): Attribute value out of range
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).WKR(WKR1).workerPhone(string): Attribute value is too long
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).P123_Extension(null): Unknown element
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).P123_Extension(null).A(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).PFD(PFD1).partfieldArea(ulong): Attribute value out of range

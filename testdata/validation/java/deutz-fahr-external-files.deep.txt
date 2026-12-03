@@ -1,0 +1,36 @@
+[ERROR] XFC(ExternalFileContents).DVC(DVC-1).DET(DET-1).parentObjectId(oidref): Couldn't find object reference '0'
+[ERROR] XFC(ExternalFileContents).DVC(DVC-2).DET(DET-5).parentObjectId(oidref): Couldn't find object reference '0'
+[ERROR] XFC(ExternalFileContents).DVC(DVC-3).DET(DET-6).parentObjectId(oidref): Couldn't find object reference '0'
+[ERROR] XFC(ExternalFileContents).DVC(DVC-3).DPD(10).deviceValuePresentationObjectId(oidref): Couldn't find object reference '65534'
+[ERROR] XFC(ExternalFileContents).DVC(DVC-3).DPD(11).deviceValuePresentationObjectId(oidref): Couldn't find object reference '65534'
+[ERROR] XFC(ExternalFileContents).DVC(DVC-3).DPD(22).deviceValuePresentationObjectId(oidref): Couldn't find object reference '65534'
+[ERROR] XFC(ExternalFileContents).DVC(DVC-3).DPD(23).deviceValuePresentationObjectId(oidref): Couldn't find object reference '65534'
+[ERROR] XFC(ExternalFileContents).DVC(DVC-3).DPD(26).deviceValuePresentationObjectId(oidref): Couldn't find object reference '65534'
+[ERROR] XFC(ExternalFileContents).DVC(DVC-3).DPD(27).deviceValuePresentationObjectId(oidref): Couldn't find object reference '65534'
+[ERROR] XFC(ExternalFileContents).DVC(DVC-3).DPD(30).deviceValuePresentationObjectId(oidref): Couldn't find object reference '65534'
+[ERROR] XFC(ExternalFileContents).DVC(DVC-3).DPD(31).deviceValuePresentationObjectId(oidref): Couldn't find object reference '65534'
+[ERROR] XFC(ExternalFileContents).DVC(DVC-3).DPD(32).deviceValuePresentationObjectId(oidref): Couldn't find object reference '65534'
+[ERROR] XFC(ExternalFileContents).DVC(DVC-3).DPD(33).deviceValuePresentationObjectId(oidref): Couldn't find object reference '65534'
+[ERROR] XFC(ExternalFileContents).DVC(DVC-3).DPD(67).deviceValuePresentationObjectId(oidref): Couldn't find object reference '65534'
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).P231_cur_task(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).DVC(DVC-1).DET(DET-1).parentObjectId(oidref): Attribute value out of range
+[WARNING] XFC(ExternalFileContents).DVC(DVC-2).DET(DET-5).parentObjectId(oidref): Attribute value out of range
+[WARNING] XFC(ExternalFileContents).DVC(DVC-3).DET(DET-6).parentObjectId(oidref): Attribute value out of range
+[WARNING] XFC(ExternalFileContents).PFD(PFD1).PLN(Polygon).LSG(LineString).P231_uuid(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).PFD(PFD1).GGP(GGP-1): Contains less than 1 elements of GPN
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).P231_createdBy(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).P231_usedBy(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1): Unknown element: P231_ExtendedPar
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).TZN(0).PDV(ProcessDataVariable).P231_Control_options(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).TZN(0).PDV(ProcessDataVariable).P231_Shape_attrib(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).TZN(0).PDV(ProcessDataVariable).P231_Shape_attrib_name(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).TZN(0).PDV(ProcessDataVariable).P231_Shape_file(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).TZN(0).PDV(ProcessDataVariable).P231_Shape_file_name(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).TZN(0).PDV(ProcessDataVariable).P231_Shape_scale(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).TZN(0).PDV(ProcessDataVariable).P231_Unit_type(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).P231_ExtendedPar(null): Unknown element
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).P231_ExtendedPar(null).P231_key(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).P231_ExtendedPar(null).P231_value(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).P231_ExtendedPar(null): Unknown element
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).P231_ExtendedPar(null).P231_key(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).P231_ExtendedPar(null).P231_value(unknown): Unknown attribute

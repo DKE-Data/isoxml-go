@@ -1,0 +1,4 @@
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).P231_cur_task(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).P231_createdBy(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1).P231_usedBy(unknown): Unknown attribute
+[WARNING] XFC(ExternalFileContents).TSK(TSK-1): Unknown element: P231_ExtendedPar

@@ -1,2 +1,4 @@
 testdata/taskdata/** -text
 efdi/testdata/** -text
+testdata/validation/** -text
+isoxml/rules/** -text

@@ -83,6 +83,17 @@ Every pull request that changes the library adds a line under
 - `WithMaxBinaryBytes` limits each grid or binary point file that
   `ReadGrid` and `ReadBinaryPoints` read, for untrusted uploads.
 
+- Rule validation: `RuleSet.ValidateTaskDataSet`, `ValidateTaskDataSetDir`,
+  `ValidateTaskDataSetZip` and `ValidateXML` check TASKDATA.XML, external
+  files, LINKLIST.XML and TLG headers against a rule file in the format of
+  IO-Tool's `isoxml.json`: attribute types, required attributes, ranges,
+  lengths, enumerations, ID and object ID references, and child element
+  cardinality. Findings (`Finding`, `Rule`, `Severity`, `Location`) come in a
+  stable order. `DefaultRuleSet` embeds IO-Tool's rule file, which is
+  MIT-licensed (see `isoxml/rules/README.md`), and `LoadRuleSet` reads another
+  one. `WithIOToolScope` limits the checks to what IO-Tool's Java validator
+  reported, and `WithValidationMaxXMLBytes` limits the XML read.
+
 ### Fixed
 
 - Marshalling a binary point writes the attributes its file holds with an

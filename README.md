@@ -64,6 +64,31 @@ boundary, err := set.TaskData.Partfield[0].Polygon[0].Geometry(set)
 
 The library does not write GIS formats such as shapefiles or GeoPackage.
 
+## Validating a transfer set
+
+`DefaultRuleSet` holds IO-Tool's `isoxml.json` rules (MIT-licensed; see
+[isoxml/rules](isoxml/rules/README.md)), and `LoadRuleSet` reads another rule
+file in the same format. `ValidateTaskDataSet`, `ValidateTaskDataSetDir` and
+`ValidateTaskDataSetZip` check a whole transfer set. They return findings as
+data: a `Rule` identifier, a `Severity` and a `Location` (file, line and
+element path). The order is stable: file by file, then in document order.
+
+```go
+findings, err := isoxml.DefaultRuleSet().ValidateTaskDataSetZip(file, size,
+	isoxml.WithValidationMaxXMLBytes(256<<20))
+if err != nil {
+	return err
+}
+for _, f := range findings {
+	fmt.Println(f.Severity, f.Rule, f.Location.File, f.Location.Line, f)
+}
+```
+
+By default every element of TASKDATA.XML, its external files, LINKLIST.XML and
+the TLG headers is checked. `WithIOToolScope` reports only what IO-Tool's Java
+validator reported: the root of TASKDATA.XML and its direct children. The
+tests compare both modes with the Java output on every fixture.
+
 ## Library Design
 
 The library provides a set of Go structs that mirror the structure of ISOXML taskdata files directly, with struct tags for XML marshaling/unmarshaling. 

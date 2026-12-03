@@ -1,0 +1,2 @@
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-721).GGP(GGP-485).PLN(Polygon).LSG(LSG-1001): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-721).PLN(Polygon).LSG(LSG-1002): Polygon ring is not closed
