@@ -17,6 +17,12 @@ Releases up to and including `v0.0.6` predate this rule and shipped
 breaking changes in patch releases; see the
 [GitHub releases](https://github.com/DKE-Data/isoxml-go/releases) for them.
 
+The `efdi` sub-module, `github.com/DKE-Data/isoxml-go/efdi`, is a separate
+Go module with its own releases, tagged `efdi/vMAJOR.MINOR.PATCH` under the
+same rules. A `vX.Y.Z` tag releases only the root module and an
+`efdi/vX.Y.Z` tag only the `efdi` module. Entries for the `efdi` module start
+with **efdi:**, and its release headings name the full tag (`efdi/v0.1.0`).
+
 Every pull request that changes the library adds a line under
 `Unreleased`. The release moves those lines under the new version heading.
 
@@ -48,3 +54,10 @@ Every pull request that changes the library adds a line under
   ISO-8859-15, windows-1252, US-ASCII and UTF-16 with a byte-order mark.
   `UnmarshalTaskData`, `ReadTaskData` and `ParseTaskData` use it, so files
   that declare one of these charsets now parse instead of failing.
+- **efdi:** New module `github.com/DKE-Data/isoxml-go/efdi` with the Go types
+  generated from the EFDI protos (`efdi.proto` and `gps.proto` from
+  `DKE-Data/agrirouter-tmt-protobuf-definitions`), and `MarshalJSON` and
+  `UnmarshalJSON` helpers whose JSON matches IO-Tool's Java encoding.
+  `go generate ./...` in `efdi/` regenerates the code with pinned buf and
+  protoc-gen-go; CI vets, lints and tests the module and fails when the
+  generated code is stale. Its first release will be tagged `efdi/v0.1.0`.

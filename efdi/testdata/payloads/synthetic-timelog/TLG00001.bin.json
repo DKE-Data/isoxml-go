@@ -1,0 +1,79 @@
+{
+  "timeLogType": "C_BINARY_TIMELOG",
+  "filename": "TLG00001",
+  "filelength": "4096",
+  "time": [{
+    "start": "2026-05-04T10:00:00.123456789Z",
+    "duration": "0",
+    "type": "D_EFFECTIVE",
+    "positionStart": {
+      "positionNorth": 52.0005,
+      "positionEast": 8.0005,
+      "positionUp": "-3",
+      "positionStatus": "D_RTK_FINTEGER",
+      "pdop": 1.5,
+      "hdop": "NaN",
+      "numberOfSatellites": 14,
+      "gpsUtcTimestamp": "2026-05-04T10:00:00.123456789Z",
+      "extension": []
+    },
+    "dataLogValue": [{
+      "processDataDdi": 84,
+      "processDataValue": "42000",
+      "deviceElementIdRef": {
+        "number": "2",
+        "uri": ["DET"]
+      },
+      "dataLogPgn": "0",
+      "dataLogPgnStartBit": 0,
+      "dataLogPgnStopBit": 0,
+      "extension": []
+    }, {
+      "processDataDdi": 84,
+      "processDataValue": "-1",
+      "deviceElementIdRef": {
+        "number": "1",
+        "uri": ["DET"]
+      },
+      "dataLogPgn": "0",
+      "dataLogPgnStartBit": 0,
+      "dataLogPgnStopBit": 0,
+      "extension": []
+    }],
+    "extension": []
+  }, {
+    "start": "2026-05-04T10:00:01.123456789Z",
+    "stop": "2026-05-04T10:00:02.123456789Z",
+    "duration": "1",
+    "type": "D_EFFECTIVE",
+    "positionStart": {
+      "positionNorth": 52.0006,
+      "positionEast": 8.0,
+      "positionUp": "0",
+      "positionStatus": "D_NO_GPS",
+      "pdop": "Infinity",
+      "hdop": 0.0,
+      "numberOfSatellites": 0,
+      "extension": []
+    },
+    "dataLogValue": [{
+      "processDataDdi": 84,
+      "processDataValue": "0",
+      "deviceElementIdRef": {
+        "number": "2",
+        "uri": ["DET"]
+      },
+      "dataLogPgn": "0",
+      "dataLogPgnStartBit": 0,
+      "dataLogPgnStopBit": 0,
+      "extension": []
+    }],
+    "extension": []
+  }, {
+    "duration": "0",
+    "type": "D_NOTSET",
+    "dataLogValue": [],
+    "extension": []
+  }],
+  "extension": []
+}

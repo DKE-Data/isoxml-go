@@ -1,0 +1,202 @@
+{
+  "versionMajor": "VERSION_MAJOR_E2_FDIS",
+  "versionMinor": 3,
+  "managementSoftwareManufacturer": "isoxml-go test data",
+  "managementSoftwareVersion": "",
+  "taskControllerManufacturer": "",
+  "taskControllerVersion": "",
+  "dataTransferOrigin": "DATA_TRANSFER_ORIGIN_FMIS",
+  "dataTransferLanguage": "de",
+  "attachedFile": [],
+  "baseStation": [],
+  "codedComment": [],
+  "codedCommentGroup": [],
+  "colourLegend": [],
+  "cropType": [],
+  "culturalPractice": [],
+  "customer": [{
+    "customerId": {
+      "number": "1",
+      "uri": ["CTR"]
+    },
+    "customerLastName": "Testkunde Ä",
+    "customerFirstName": "",
+    "customerStreet": "",
+    "customerPoBox": "",
+    "customerPostalCode": "",
+    "customerCity": "",
+    "customerState": "",
+    "customerCountry": "",
+    "customerPhone": "",
+    "customerMobile": "",
+    "customerFax": "",
+    "customerEmail": "customer@example.com",
+    "extension": []
+  }],
+  "device": [{
+    "deviceId": {
+      "number": "-9223372036854775808",
+      "uri": ["DVC"]
+    },
+    "deviceDesignator": "Synthetic sprayer",
+    "deviceSoftwareVersion": "",
+    "clientName": "oACEAA11UNY=",
+    "deviceSerialNumber": "",
+    "deviceStructureLabel": "MTIzNDU2Nw==",
+    "deviceLocalizationLabel": "/wAAAABuZQ==",
+    "deviceElement": [{
+      "deviceElementId": {
+        "number": "1",
+        "uri": ["DET"]
+      },
+      "deviceElementObjectId": 1,
+      "deviceElementType": "C_DEVICE",
+      "deviceElementDesignator": "Sprayer",
+      "deviceElementNumber": 0,
+      "parentObjectId": 0,
+      "deviceObjectReference": [{
+        "deviceObjectId": 10,
+        "extension": []
+      }],
+      "extension": []
+    }, {
+      "deviceElementId": {
+        "number": "2",
+        "uri": ["DET"]
+      },
+      "deviceElementObjectId": 2,
+      "deviceElementType": "C_SECTION",
+      "deviceElementDesignator": "",
+      "deviceElementNumber": 1,
+      "parentObjectId": 1,
+      "deviceObjectReference": [],
+      "extension": []
+    }],
+    "deviceProcessData": [{
+      "deviceProcessDataObjectId": 10,
+      "deviceProcessDataDdi": 84,
+      "deviceProcessDataProperty": 1,
+      "deviceProcessDataTriggerMethods": 31,
+      "deviceProcessDataDesignator": "Yield",
+      "deviceValuePresentationObjectId": 20,
+      "extension": []
+    }],
+    "deviceProperty": [],
+    "deviceValuePresentation": [{
+      "deviceValuePresentationObjectId": 20,
+      "offset": "-5",
+      "scale": 12.0,
+      "numberOfDecimals": 1,
+      "unitDesignator": "t/ha",
+      "extension": []
+    }, {
+      "deviceValuePresentationObjectId": 21,
+      "offset": "0",
+      "scale": 0.001,
+      "numberOfDecimals": 0,
+      "unitDesignator": "",
+      "extension": []
+    }],
+    "extension": []
+  }],
+  "farm": [{
+    "farmId": {
+      "number": "1",
+      "uri": ["FRM"]
+    },
+    "farmDesignator": "Synthetic farm",
+    "farmStreet": "",
+    "farmPoBox": "",
+    "farmPostalCode": "",
+    "farmCity": "",
+    "farmState": "",
+    "farmCountry": "",
+    "customerIdRef": {
+      "number": "1",
+      "uri": ["CTR"]
+    },
+    "extension": []
+  }],
+  "operationTechnique": [],
+  "partfield": [{
+    "partfieldId": {
+      "number": "1",
+      "uri": ["PFD"]
+    },
+    "partfieldCode": "",
+    "partfieldDesignator": "Field 1",
+    "partfieldArea": "18446744073709551615",
+    "customerIdRef": {
+      "number": "1",
+      "uri": ["CTR"]
+    },
+    "farmIdRef": {
+      "number": "1",
+      "uri": ["FRM"]
+    },
+    "polygon": [{
+      "polygonType": "A_PARTFIELD_BOUNDARY",
+      "polygonDesignator": "",
+      "polygonArea": "12345",
+      "polygonColour": 0,
+      "lineString": [{
+        "lineStringType": "A_POLYGON_EXTERIOR",
+        "lineStringDesignator": "",
+        "lineStringWidth": 0,
+        "lineStringLength": 0,
+        "lineStringColour": 0,
+        "point": [{
+          "pointType": "A_OTHER",
+          "pointDesignator": "",
+          "pointNorth": 52.0,
+          "pointEast": 8.0,
+          "pointUp": "0",
+          "pointColour": 0,
+          "pointHorizontalAccuracy": 0.0,
+          "pointVerticalAccuracy": 0.0,
+          "filename": "",
+          "filelength": "0",
+          "extension": []
+        }, {
+          "pointType": "A_OTHER",
+          "pointDesignator": "",
+          "pointNorth": 52.001,
+          "pointEast": 8.0,
+          "pointUp": "-12",
+          "pointColour": 0,
+          "pointHorizontalAccuracy": 0.0,
+          "pointVerticalAccuracy": 0.0,
+          "filename": "",
+          "filelength": "0",
+          "extension": []
+        }, {
+          "pointType": "A_OTHER",
+          "pointDesignator": "",
+          "pointNorth": 52.001,
+          "pointEast": 8.0015,
+          "pointUp": "0",
+          "pointColour": 0,
+          "pointHorizontalAccuracy": 1.0E-5,
+          "pointVerticalAccuracy": 0.0,
+          "filename": "",
+          "filelength": "0",
+          "extension": []
+        }],
+        "extension": []
+      }],
+      "extension": []
+    }],
+    "lineString": [],
+    "point": [],
+    "guidanceGroup": [],
+    "extension": []
+  }],
+  "product": [],
+  "productGroup": [],
+  "task": [],
+  "taskControllerCapabilities": [],
+  "valuePresentation": [],
+  "worker": [],
+  "externalFileReference": [],
+  "extension": []
+}
