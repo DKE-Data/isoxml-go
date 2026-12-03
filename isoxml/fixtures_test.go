@@ -129,6 +129,17 @@ var fixtures = []struct {
 		},
 	},
 	{
+		dir: "synthetic-efdi-to-isoxml",
+		want: fixtureSummary{
+			VersionMajor:                   isoxml.VersionMajorE2FDIS,
+			ManagementSoftwareManufacturer: "isoxml-go test data",
+			TaskControllerManufacturer:     "isoxml-go test data",
+			Tasks:                          2,
+			Devices:                        2,
+			TimeLogs:                       2,
+		},
+	},
+	{
 		dir: "synthetic-geometry",
 		want: fixtureSummary{
 			VersionMajor:                   isoxml.VersionMajorE2FDIS,

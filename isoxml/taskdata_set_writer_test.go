@@ -166,7 +166,7 @@ func TestMarshalTimeLogHeader_RoundTripsEveryFixture(t *testing.T) {
 			headers++
 		}
 	}
-	assert.Equal(t, 23, headers, "kverneland 1, synthetic 2 and cci 20 of 21")
+	assert.Equal(t, 25, headers, "kverneland 1, synthetic-timelog 2, synthetic-efdi-to-isoxml 2 and cci 20 of 21")
 }
 
 func TestWriteTaskDataSet_Dir(t *testing.T) {

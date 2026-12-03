@@ -1,0 +1,2 @@
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK1).taskDesignator(string): Attribute value is too long
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK2).taskDesignator(string): Attribute value is too long
