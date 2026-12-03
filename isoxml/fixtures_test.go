@@ -164,10 +164,10 @@ func TestFixtures_CoverEveryDirectory(t *testing.T) {
 }
 
 // TestFixtures_RoundTrip checks that the XML the library writes for a fixture
-// is stable: parsing it and writing it again yields the same bytes and the
-// same model. The first parse is lossy by design (unknown elements are dropped
-// and Decimal9 values are written with nine decimals), so the original file
-// is not the reference.
+// keeps every element the model parsed, and that it is stable: parsing it and
+// writing it again yields the same bytes and the same model. The first parse
+// is lossy by design (unknown elements are dropped and Decimal9 values are
+// capped at nine fraction digits), so the original bytes are not the reference.
 func TestFixtures_RoundTrip(t *testing.T) {
 	for _, fx := range fixtures {
 		t.Run(fx.dir, func(t *testing.T) {
@@ -176,6 +176,7 @@ func TestFixtures_RoundTrip(t *testing.T) {
 
 			firstModel, err := isoxml.UnmarshalTaskData(first)
 			require.NoError(t, err)
+			assert.Equal(t, fx.want, summarize(firstModel))
 			second, err := isoxml.MarshalTaskData(firstModel)
 			require.NoError(t, err)
 			assert.Equal(t, string(first), string(second))

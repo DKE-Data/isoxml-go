@@ -3,7 +3,9 @@
 `taskdata/` holds real ISO 11783-10 TASKDATA sets that the tests in
 `isoxml/fixtures_test.go` parse and round-trip. Each directory is one
 transfer set, copied byte for byte from a public repository published under
-the Apache License 2.0, the same licence as this repository. `SHA256SUMS`
+the Apache License 2.0, the same licence as this repository. Datasets from
+DKE's own tools were not used: they are released for internal use only, or
+contain names of real people. `SHA256SUMS`
 lists the checksum of every file; run `shasum -a 256 -c ../SHA256SUMS` from
 `taskdata/` to verify them.
 

@@ -50,7 +50,7 @@ func (t *Time) StopTime(loc *time.Location) (time.Time, error) {
 // Elapsed converts the raw Duration (seconds) into a time.Duration.
 // Returns zero when Duration is zero.
 func (t *Time) Elapsed() time.Duration {
-	//nolint:gosec // G115: ISO 11783-10 caps Duration at 4294967294 s, which fits int64 nanoseconds.
+	//nolint:gosec // G115: assumes spec-valid input (ISO 11783-10 caps Duration at 4294967294 s); larger values overflow.
 	return time.Duration(t.Duration) * time.Second
 }
 

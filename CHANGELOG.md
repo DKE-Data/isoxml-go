@@ -26,10 +26,6 @@ Every pull request that changes the library adds a line under
 
 - CI for pull requests and `main`: `go vet`, `golangci-lint` and race-enabled
   tests.
-- Real TASKDATA fixtures from seven producers under `testdata/`, with parse,
-  round-trip and companion-file tests.
-
-### Changed
-
-- Errors from decimal, date-time and client NAME parsing wrap unexported
-  sentinel errors; their messages are unchanged.
+- Real TASKDATA fixtures from seven producers under `testdata/`, with tests
+  that parse them, check that marshalling keeps the parsed elements and is
+  stable, resolve their companion files and parse their timelog headers.
