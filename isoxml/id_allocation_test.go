@@ -76,12 +76,13 @@ func TestIDAllocator_Filenames(t *testing.T) {
 	a := isoxml.NewIDAllocator(isoxml.DataTransferOriginMICS)
 	a.ReserveFilename("TLG00004")
 	a.ReserveFilename("TLG-0001") // not a file name of the form, ignored
+	a.ReserveFilename("grd00003") // case does not count
 	name, err := a.NextFilename("TLG")
 	require.NoError(t, err)
 	assert.Equal(t, "TLG00005", name, "file names are never negative")
 	name, err = a.NextFilename("GRD")
 	require.NoError(t, err)
-	assert.Equal(t, "GRD00001", name)
+	assert.Equal(t, "GRD00004", name)
 	_, err = a.NextFilename("tlg")
 	require.ErrorIs(t, err, isoxml.ErrInvalidID)
 

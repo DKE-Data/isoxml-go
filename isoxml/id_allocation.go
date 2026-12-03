@@ -154,10 +154,10 @@ func (a *IDAllocator) next(key string, maxNumber int64) (int64, error) {
 }
 
 // ReserveFilename marks an existing file name, such as "TLG00001", as
-// taken. A name that does not have the form of a prefix and five digits
+// taken, ignoring case. A name that does not have the form of a prefix and five digits
 // cannot collide with an allocated one and is ignored.
 func (a *IDAllocator) ReserveFilename(name string) {
-	if prefix, n, ok := parseFilename(name); ok {
+	if prefix, n, ok := parseFilename(strings.ToUpper(name)); ok {
 		a.takeFile(prefix, n)
 	}
 }

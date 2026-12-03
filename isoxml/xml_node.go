@@ -28,6 +28,10 @@ type elementNode struct {
 	// written although the tag says omitempty, or left out although it
 	// does not. A non-zero value is always written.
 	flip uint64
+	// empty marks the attribute fields, by index, that were present with
+	// an empty value although they are not strings (TSK H=""). While the
+	// field stays zero, it is written empty again.
+	empty uint64
 	// extra holds unknown attributes and elements, or is nil.
 	extra *nodeExtra
 }
@@ -156,6 +160,9 @@ func decodeAttrs(attrs []xml.Attr, v reflect.Value, info *xmlTypeInfo, n *elemen
 			return err
 		}
 		present |= 1 << i
+		if a.Value == "" && v.Field(info.attrs[i].index).Kind() != reflect.String {
+			n.empty |= 1 << i
+		}
 	}
 	for i, f := range info.attrs {
 		has := present&(1<<i) != 0
@@ -309,6 +316,10 @@ func elementAttrs(v reflect.Value, n *elementNode, blank func(attr string) bool)
 		}
 		fv := v.Field(f.index)
 		if fv.IsZero() && f.omitEmpty == (n.flip&(1<<i) == 0) {
+			continue
+		}
+		if fv.IsZero() && n.empty&(1<<i) != 0 {
+			attrs = append(attrs, xml.Attr{Name: xml.Name{Local: f.name}})
 			continue
 		}
 		s, err := formatAttrValue(fv)

@@ -193,8 +193,10 @@ if err := w.WriteTaskData(td); err != nil {
 return w.Close()
 ```
 
-The files go next to each other at the root of the zip or directory, as
-IO-Tool's Java writer puts them. `AssignIDs` numbers a set built from
+The encoder rounds coordinates to 10⁻⁷ degrees, so decoded records are
+written back unchanged; pass coordinates through `TruncateTimeLogDegrees`
+to store them as IO-Tool's Java writer does. The files go next to each other
+at the root of the zip or directory, as IO-Tool's Java writer puts them. `AssignIDs` numbers a set built from
 scratch as IO-Tool's Java writer does; the tests compare the writer with the
 Java output.
 

@@ -220,7 +220,8 @@ func (c *GridCells) Bounds(row, column int) GridBounds {
 // every cell of a type 1 grid refers to treatment zone code 0 and every
 // value of a type 2 grid is 0 until set. The grid must have the type,
 // row and column counts and, for type 2, the TreatmentZoneCode it will be
-// written with.
+// written with. The cells are held in memory, rows·columns·bytes per cell,
+// as DecodeCells holds them; check the counts of an untrusted Grid first.
 func (g *Grid) NewCells(task *Task) (*GridCells, error) {
 	if task == nil {
 		return nil, fmt.Errorf("%w: %s: no task", ErrInvalidGrid, g.Filename)

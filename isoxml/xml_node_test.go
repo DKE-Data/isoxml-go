@@ -108,3 +108,20 @@ func TestModel_DecodeErrorsMatchEncodingXML(t *testing.T) {
 	_, err = isoxml.UnmarshalTaskData([]byte(`<ISO11783_TaskData><TSK A="TSK1">`))
 	assert.ErrorContains(t, err, "unexpected EOF")
 }
+
+// TestModel_KeepsEmptyNumbers writes a number attribute that was present
+// but empty back empty, not as 0, until it is set.
+func TestModel_KeepsEmptyNumbers(t *testing.T) {
+	const doc = `<ISO11783_TaskData VersionMajor="4"><TSK A="TSK1" G="1" H=""/><PFD A="PFD1" C="F" D=""/></ISO11783_TaskData>`
+	td, err := isoxml.UnmarshalTaskData([]byte(doc))
+	require.NoError(t, err)
+	out, err := isoxml.MarshalTaskData(td)
+	require.NoError(t, err)
+	assert.Equal(t, canonicalString(t, doc), canonical(t, out))
+	assert.Contains(t, string(out), `<TSK A="TSK1" G="1" H="">`)
+
+	td.Task[0].DefaultTreatmentZoneCode = 3
+	out, err = isoxml.MarshalTaskData(td)
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `<TSK A="TSK1" G="1" H="3">`)
+}

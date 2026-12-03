@@ -125,7 +125,9 @@ Every pull request that changes the library adds a line under
 - `MarshalTimeLogHeader` writes a TLG header and `NewTimeLogEncoder` writes
   binary time log records (`TimeLogEncoder`), the inverse of
   `ParseTimeLogHeader` and `TimeLogDecoder`. `TimeLogTimeOf` converts a
-  `time.Time` to a record time. `ErrInvalidTimeLogRecord` and
+  `time.Time` to a record time, and `TruncateTimeLogDegrees` cuts a
+  coordinate as IO-Tool's Java writer stores it (the encoder rounds).
+  `ErrInvalidTimeLogRecord` and
   `ErrTimeOutOfRange` report failures.
 - `Grid.NewCells`, `GridCells.SetTreatmentZone`, `GridCells.SetValues` and
   `GridCells.WriteTo` build and write grid files of types 1 and 2.
@@ -149,16 +151,28 @@ Every pull request that changes the library adds a line under
 
 ### Changed
 
-- Every element type of the model now has `UnmarshalXML` and `MarshalXML`
-  methods. Reading and writing a file keeps what the struct fields cannot
-  hold: attributes and child elements the model does not know (such as a
-  manufacturer's `P094_` or `P231_` ones) and namespace declarations are
-  written back, and an attribute is written exactly when the file had it,
-  so an optional attribute with the value 0 (`TSK H="0"`) is no longer
-  dropped and an absent one (`PGP C`) is no longer written empty. Elements
-  built in code are written by their struct tags, as before. A parsed
-  element whose explicit zero is set to another value writes that value;
-  one whose value is set back to zero still writes the zero.
+- **Breaking:** every element type of the model now has `UnmarshalXML` and
+  `MarshalXML` methods and an unexported field, so that reading and writing
+  a file keeps what the struct fields cannot hold. Attributes and child
+  elements the model does not know (such as a manufacturer's `P094_` or
+  `P231_` ones) and namespace declarations are written back, and an
+  attribute is written exactly when the file had it: an optional attribute
+  with the value 0 (`TSK H="0"`) is no longer dropped, one present but empty
+  (`TSK H=""`) is written empty, and an absent one (`PGP C`) is no longer
+  written empty. Elements built in code are written by their struct tags,
+  as before; a parsed element writes a value set in code, but an explicit
+  zero that is set back to zero stays. No exported name or signature
+  changed. Migration:
+  - `MarshalTaskData` output for a parsed file now carries this content;
+    filter unknown content yourself if you relied on it being dropped.
+  - A parsed element with such content is no longer `==` or
+    `reflect.DeepEqual` to the same element built in code. Compare the
+    exported fields, or compare `CanonicalXML` output; `go-cmp` needs
+    `cmpopts.IgnoreUnexported` for the model's types.
+  - A type of yours that embeds a model type promotes its `MarshalXML` and
+    `UnmarshalXML`; give your type its own methods or stop embedding.
+  - Struct literals without field names do not compile any more; name the
+    fields.
 
 ### Fixed
 

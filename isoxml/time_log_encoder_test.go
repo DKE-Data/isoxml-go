@@ -257,3 +257,31 @@ func TestTimeLogTimeOf(t *testing.T) {
 		require.ErrorIs(t, err, isoxml.ErrTimeOutOfRange, at)
 	}
 }
+
+// TestTruncateTimeLogDegrees checks the coordinates IO-Tool's Java writer
+// stored for the synthetic EFDI set: EfdiToIsoxmlGolden.java gives the EFDI
+// positions, and the fixture holds what Java wrote for them.
+func TestTruncateTimeLogDegrees(t *testing.T) {
+	header := readHeader(t, "synthetic-efdi-to-isoxml", "TLG00001")
+	data, err := os.ReadFile(filepath.Join(fixtureRoot, "synthetic-efdi-to-isoxml", "TLG00001.bin"))
+	require.NoError(t, err)
+	records := decodeAll(t, header, data)
+	efdi := [][2]float64{
+		{52.123456789, 8.987654321}, {52.1234571, 8.9876549}, {-0.00000001, -0.00000019}, {52.12346, 8.98766}, {52.12347, 8.98767},
+	}
+	require.Len(t, records, len(efdi))
+	for i, p := range efdi {
+		north, east := isoxml.TruncateTimeLogDegrees(p[0]), isoxml.TruncateTimeLogDegrees(p[1])
+		assert.Equal(t, records[i].Position.North, north, "record %d", i)
+		assert.Equal(t, records[i].Position.East, east, "record %d", i)
+		rec := *records[i]
+		rec.Position.North, rec.Position.East = north, east
+		start := records[i].Offset
+		end := int64(len(data))
+		if i+1 < len(records) {
+			end = records[i+1].Offset
+		}
+		assert.Equal(t, data[start:end], encodeAll(t, header, []*isoxml.TimeLogRecord{&rec}), "record %d", i)
+	}
+	assert.NotEqual(t, isoxml.TruncateTimeLogDegrees(52.123456789), math.Round(52.123456789*1e7)*1e-7, "Java truncates, rounding differs")
+}

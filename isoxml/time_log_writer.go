@@ -195,7 +195,9 @@ func (e *TimeLogEncoder) Written() int64 {
 // ErrInvalidTimeLogRecord for a record without a time, with more than 255
 // values, with an index the header does not declare, or with a position
 // value its binary field cannot hold. North and East round to 10⁻⁷
-// degrees, PDOP and HDOP to 0.1.
+// degrees, so decoded records are written back unchanged; IO-Tool's Java
+// writer truncates instead, which TruncateTimeLogDegrees gives. PDOP and
+// HDOP round to 0.1.
 func (e *TimeLogEncoder) Encode(rec *TimeLogRecord) error {
 	if e.err != nil {
 		return e.err
@@ -271,6 +273,14 @@ func (e *TimeLogEncoder) appendPosition(b []byte, p *TimeLogPosition) ([]byte, e
 		}
 	}
 	return b, nil
+}
+
+// TruncateTimeLogDegrees returns deg cut toward zero to the 10⁻⁷ degrees a
+// time log stores, as IO-Tool's Java writer stores latitude and longitude
+// ((int)(deg * 1e7)). Encode writes the result unchanged, so a converter
+// that passes its coordinates through it writes Java's bytes.
+func TruncateTimeLogDegrees(deg float64) float64 {
+	return math.Trunc(deg*(1/degreeResolution)) * degreeResolution
 }
 
 // roundToInt rounds x to the nearest integer and reports whether it lies
