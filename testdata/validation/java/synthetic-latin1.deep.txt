@@ -1,0 +1,1 @@
+[WARNING] XFC(ExternalFileContents).PDT(PDT1).productDesignator(string): Attribute value is too long

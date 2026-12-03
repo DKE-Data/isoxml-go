@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ISO11783LinkList VersionMajor="9" VersionMinor="3" ManagementSoftwareManufacturer="Synthetic" ManagementSoftwareVersion="1.0" DataTransferOrigin="1">
+	<LGP A="LGP1">
+		<LNK A="PFD99" B="urn:example:pfd99"/>
+		<LNK A="PFD1" B="urn:example:pfd1" C="A link designator that is longer than allowed"/>
+	</LGP>
+</ISO11783LinkList>

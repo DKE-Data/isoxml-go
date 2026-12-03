@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ISO11783_TaskData VersionMajor="4" VersionMinor="100" ManagementSoftwareManufacturer="Synthetic rule-violation set, written by hand" ManagementSoftwareVersion="1.0" DataTransferOrigin="1" lang="en" P123_Extra="unknown" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="ISO11783_TaskFile_V4-3.xsd">
+	<AFE A="LINKLIST.XML" B="1" C="0000000000000" D="0"/>
+	<AFE A="NOTES.TXT" B="3" C="0000000000000" D="1"/>
+	<BSN A="BSN1" B="Base station" C="91.5" D="abc"/>
+	<CTR A="CTR1" B="Example" F="12345678901"/>
+	<CTR A="CTR_2" B="Format"/>
+	<CTR A="" B="Empty id"/>
+	<CTR B="No id"/>
+	<FRM A="FRM1" B="Farm one" I="CTR9"/>
+	<FRM A="FRM2" B="Farm two" I="CTR1"/>
+	<CLD A="CLD1" B="300"/>
+	<PGP A="PGP1" B="Group" C="1"/>
+	<CTP A="CTP1" B="Crop" C="PGP9">
+		<CVT A="CVT1" B="Variety with a designator longer than allowed" C="PDT9"/>
+	</CTP>
+	<DVC A="DVC-1" B="Device" D="A00086000AE00012FF" F="XYZ" G="F">
+		<DET A="DET1" B="70000" C="1" D="Element" E="5000" F="99">
+			<DOR A="5"/>
+		</DET>
+		<DET A="DET2" B="x" C="12" E="1" F="0"/>
+		<DET A="DET3" B="1" C="1" E="0" F="1"/>
+		<DPD A="5" B="0001" C="8" D="1"/>
+		<DPD A="6" B="FFFFF" C="1" D="1" F="7"/>
+		<DVP A="7" B="0" C="1" D="0" E="unit with a designator longer than allowed"/>
+	</DVC>
+	<DVC A="DVC2" D="A00086000AE00012" F="00" G="FF0000000000FF"/>
+	<PDT A="PDT1" B="Product" E="FFFFF" F="9" G="-5" H="1.5" I="99999999999" J="+7"/>
+	<PDT A="PDT2" B="Product two" E="-1" F="-1"/>
+	<PDT A="PDT3" B="Product three" F="200" G="12x"/>
+	<VPN A="VPN1" B="0" C="0.0" D="8" E="unit" F="CLD9"/>
+	<VPN A="VPN2" B="0" C="1e-10" D="0"/>
+	<VPN A="VPN3" B="0" C="Infinity" D="0"/>
+	<TSK A="TSK1" B="Task" E="PFD9" G="1" H="255">
+		<TIM A="2024-02-30T10:00:00" D="4"/>
+		<TIM A="2024-01-01T10:00:00+0100" B="2024-01-01t10:00" D="4">
+			<PTN A="91" B="10" D="1" E="99.9" F="100"/>
+			<PTN A="50" B="x" D="16" G="300" H="86400000" I="70000"/>
+			<PTN A="50" B="10" D="1"/>
+			<DLV A="zz" B="1" C="DET9"/>
+		</TIM>
+		<OTP A="CPC9"/>
+		<OTP A="CPC1"/>
+		<CTR A="CTR3" B="Wrong place"/>
+		<P123_Custom Z="1"/>
+		<PAN A="PDT1">
+			<ASP A="2024-13-01T00:00:00" D="9"/>
+			<ASP A="2024-01-01T00:00:00Z" D="1"/>
+		</PAN>
+		<TZN A="255" B="Zone">
+			<PDV A="0006" B="100" C="PDT1"/>
+		</TZN>
+		<GRD A="52" B="13" C="0.0001" D="0.0001" E="10" F="10" G="GRD00001" I="2" J="1"/>
+	</TSK>
+	<TSK A="TSK2" G="1">
+		<TIM A="2024-01-01T10:00:00" D="4"/>
+	</TSK>
+	<CPC A="CPC1" B="Practice"/>
+	<TCC A="A00086000AE00012" B="Task controller" C="4" D="63" E="1" F="1" G="1"/>
+	<TCC A="A00086000AE00012" B="Second task controller" C="4" D="64" E="1" F="1" G="1"/>
+	<WKR A="WKR1" B="Example" C="Worker" J="+49 000 0000000000000000"/>
+	<P123_Extension A="1">
+		<PFD A="PFD2" C="Hidden"/>
+	</P123_Extension>
+	<XFR A="CTP00001" B="1"/>
+	<XFR A="MISSING1" B="1"/>
+</ISO11783_TaskData>

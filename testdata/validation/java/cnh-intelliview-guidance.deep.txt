@@ -1,0 +1,23 @@
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).P094_ADDITIONAL(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).P094_XML_VERSION(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-1).P094_GuidanceGroupType(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-1).P094_MapTransformationType(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-1).GPN(GPN-1).P094_SwathNumber(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-1).GPN(GPN-1): Contains less than 1 elements of LSG
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-2).P094_GuidanceGroupType(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-2).P094_MapTransformationType(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-2).GPN(GPN-2).P094_SwathNumber(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-3).P094_GuidanceGroupType(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-3).P094_MapTransformationType(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-4).P094_GuidanceGroupType(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-4).P094_MapTransformationType(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-5).P094_GuidanceGroupType(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-5).P094_MapTransformationType(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-6).P094_GuidanceGroupType(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-6).P094_MapTransformationType(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-6).GPN(GPN-7).P094_GuidanceShift(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-7).P094_GuidanceGroupType(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).GGP(GGP-7).P094_MapTransformationType(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).PLN(PLN-1).LSG(Outer_100924_1).P094_Impassable(unknown): Unknown attribute
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-1).PLN(PLN-1).LSG(Outer_100924_1).P094_Subtype(unknown): Unknown attribute
+[WARNING] ISO11783LinkList(ISO11783LinkList): Contains less than 1 elements of LGP

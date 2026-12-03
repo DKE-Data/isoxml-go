@@ -70,3 +70,34 @@ Known defects kept on purpose, because they are part of the real files:
 
 [Josephinum-Research/isoxml-py]: https://github.com/Josephinum-Research/isoxml-py
 [dev4Agriculture/isoxml-dotnet]: https://github.com/dev4Agriculture/isoxml-dotnet
+
+## Validation goldens
+
+`validation/` holds what the rule validation tests compare against:
+
+- `validation/synthetic-rule-violations/` is a transfer set written by hand
+  for this repository. It breaks every rule of IO-Tool's Java validator at
+  least once, at the depth IO-Tool's validator checks and deeper, and refers to a
+  missing external file. Its names are invented. It is checked by the golden
+  tests, not listed in `SHA256SUMS`, which covers the copies under
+  `taskdata/`.
+- `validation/java/<set>.validate.txt` is the output of IO-Tool's Java
+  validator (`MainIsoXmlParser.validate`) for each set under `taskdata/`
+  and `validation/`. `<set>.deep.txt` is the output of the same Java rule
+  engine applied to every element of TASKDATA.XML and LINKLIST.XML. The
+  outputs come from the harness in `validation/java-harness/`, run against
+  IO-Tool's `isoxml-parser` module, with each set zipped as it is. The Java
+  validator reads every file as UTF-8, so the outputs for
+  `synthetic-latin1` come from a copy transcoded to UTF-8 with its XML
+  declarations changed to match.
+
+To regenerate them, build `backend/isoxml-parser` of IO-Tool with
+`mvn -pl isoxml-parser -am package dependency:copy-dependencies`, compile the
+harness against `target/isoxml-parser-1.0.0.jar` and `target/dependency/*`,
+and run `java RunValidate <set>.zip` and `java RunValidateDeep <set>.zip`.
+
+IO-Tool's own fixtures are not published. To compare against them, put each
+as `<name>.zip` with its harness outputs `<name>.validate.txt` and
+`<name>.deep.txt` in a directory and run the tests with
+`ISOXML_VALIDATION_GOLDEN_DIR` set to it; `ISOXML_VALIDATION_RULES` may name
+IO-Tool's copy of the rule file.

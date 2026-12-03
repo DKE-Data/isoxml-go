@@ -1,0 +1,42 @@
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK1).TLG(TLG00001): Couldn't find TLG00001.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK2).TLG(TLG00002): Couldn't find TLG00002.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK3).TLG(TLG00003): XML document structures must start and end within the same entity.
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK4).TLG(TLG00004): Couldn't find TLG00004.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK5).TLG(TLG00005): Couldn't find TLG00005.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK6).TLG(TLG00006): Couldn't find TLG00006.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK6).TLG(TLG00007): Couldn't find TLG00007.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK7).TLG(TLG00008): Couldn't find TLG00008.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK8).TLG(TLG00009): Couldn't find TLG00009.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK10).TLG(TLG00015): Couldn't find TLG00015.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK11).TLG(TLG00016): Couldn't find TLG00016.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK12).TLG(TLG00017): Couldn't find TLG00017.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK13).TLG(TLG00018): Couldn't find TLG00018.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK14).TLG(TLG00019): Couldn't find TLG00019.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK14).TLG(TLG00020): Couldn't find TLG00020.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK15).TLG(TLG00021): Couldn't find TLG00021.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK16).TLG(TLG00022): Couldn't find TLG00022.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK17).TLG(TLG00023): Couldn't find TLG00023.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK18).TLG(TLG00024): Couldn't find TLG00024.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK19).TLG(TLG00025): Couldn't find TLG00025.bin
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK20).TLG(TLG00026): Couldn't find TLG00026.bin
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-2).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-3).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-4).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-5).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-6).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-7).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-8).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-9).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-10).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-11).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-12).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-13).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-14).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-17).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-15).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-16).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-18).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-19).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-20).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-21).PLN(Polygon).LSG(LineString): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD-22).PLN(Polygon).LSG(LineString): Polygon ring is not closed

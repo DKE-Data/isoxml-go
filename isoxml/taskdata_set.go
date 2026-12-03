@@ -342,6 +342,19 @@ func (s *TaskDataSet) index() error {
 }
 
 func (s *TaskDataSet) readTaskData() error {
+	if err := s.locateTaskData(); err != nil {
+		return err
+	}
+	var td ISO11783TaskData
+	if err := s.decode(s.TaskDataPath, &td); err != nil {
+		return err
+	}
+	s.TaskData = &td
+	return nil
+}
+
+// locateTaskData sets TaskDataPath and the directories of other sets.
+func (s *TaskDataSet) locateTaskData() error {
 	candidates := s.byName[strings.ToLower(TaskDataFilename)]
 	if len(candidates) == 0 {
 		return ErrTaskDataNotFound
@@ -353,12 +366,6 @@ func (s *TaskDataSet) readTaskData() error {
 			s.otherSetDirs = append(s.otherSetDirs, d)
 		}
 	}
-
-	var td ISO11783TaskData
-	if err := s.decode(s.TaskDataPath, &td); err != nil {
-		return err
-	}
-	s.TaskData = &td
 	return nil
 }
 

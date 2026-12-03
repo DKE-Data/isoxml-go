@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<XFC>
+	<CTP A="CTP2" B="External crop"/>
+	<PFD A="PFD1" C="Partfield" D="-1" E="CTR1" F="FRM2" G="CTP2"/>
+	<PFD A="PFD3" D="100" I="PFD1">
+		<PLN A="1">
+			<LSG A="1"/>
+		</PLN>
+	</PFD>
+	<TCC A="A00086000AE00012" B="External task controller" C="4" D="1" E="1" F="1" G="1"/>
+	<P1_X/>
+</XFC>
