@@ -1,0 +1,3 @@
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD1).PLN(PLN1).LSG(LSG3): Polygon ring must have at least 3 distinct points
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD1).PLN(PLN1).LSG(LSG1): Polygon ring is not closed
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD1).PLN(PLN2).LSG(LSG4): Polygon ring is not closed

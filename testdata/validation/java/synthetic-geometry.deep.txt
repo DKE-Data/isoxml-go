@@ -1,0 +1,6 @@
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD1).PLN(PLN2).LSG(LSG4).PNT(PNT00001).pointType(enum): Invalid attribute type
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD1).PLN(PLN2).LSG(LSG4).PNT(PNT00001).pointNorth(double): Invalid attribute type
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD1).PLN(PLN2).LSG(LSG4).PNT(PNT00001).pointEast(double): Invalid attribute type
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD1).PLN(PLN2).LSG(LSG4).PNT(PNT00001).pointColour(byte): Invalid attribute type
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD1).PLN(PLN2).LSG(LSG4).PNT(PNT00001).pointHorizontalAccuracy(double): Invalid attribute type
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).PFD(PFD1).PLN(PLN2).LSG(LSG4).PNT(PNT00001).pointVerticalAccuracy(double): Invalid attribute type

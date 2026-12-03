@@ -17,11 +17,10 @@ import (
 
 // Arguments of parseJavaInt.
 const (
-	decimalBase = 10
-	hexBase     = 16
-	int8Bits    = 8
-	int32Bits   = 32
-	int64Bits   = 64
+	hexBase   = 16
+	int8Bits  = 8
+	int32Bits = 32
+	int64Bits = 64
 )
 
 // parseJavaInt parses a decimal or hexadecimal integer with an optional sign
