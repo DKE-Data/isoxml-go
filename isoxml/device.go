@@ -7,16 +7,16 @@ package isoxml
 // namespace of DeviceProcessData, DeviceProperty and DeviceValuePresentation
 // objects referenced by object id from its DeviceElements.
 type Device struct {
-	DeviceId                string `xml:"A,attr"`
-	DeviceDesignator        string `xml:"B,attr,omitempty"`
-	DeviceSoftwareVersion   string `xml:"C,attr,omitempty"`
-	ClientNAME              string `xml:"D,attr"`
-	DeviceSerialNumber      string `xml:"E,attr,omitempty"`
-	DeviceStructureLabel    string `xml:"F,attr"`
-	DeviceLocalizationLabel string `xml:"G,attr"`
-	DeviceElement           []*DeviceElement `xml:"DET"`
-	DeviceProperty          []*DeviceProperty `xml:"DPT,omitempty"`
-	DeviceProcessData       []*DeviceProcessData `xml:"DPD,omitempty"`
+	DeviceId                string                     `xml:"A,attr"`
+	DeviceDesignator        string                     `xml:"B,attr,omitempty"`
+	DeviceSoftwareVersion   string                     `xml:"C,attr,omitempty"`
+	ClientNAME              string                     `xml:"D,attr"`
+	DeviceSerialNumber      string                     `xml:"E,attr,omitempty"`
+	DeviceStructureLabel    string                     `xml:"F,attr"`
+	DeviceLocalizationLabel string                     `xml:"G,attr"`
+	DeviceElement           []*DeviceElement           `xml:"DET"`
+	DeviceProperty          []*DeviceProperty          `xml:"DPT,omitempty"`
+	DeviceProcessData       []*DeviceProcessData       `xml:"DPD,omitempty"`
 	DeviceValuePresentation []*DeviceValuePresentation `xml:"DVP,omitempty"`
 }
 

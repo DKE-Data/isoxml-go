@@ -2,6 +2,7 @@ package isoxml
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -89,10 +90,12 @@ func ParseNAME(s string) (NAME, error) {
 	return decodeNAMEBytes(b), nil
 }
 
+var errNAMEHexLength = errors.New("isoxml: NAME hex must be 16 chars")
+
 func decodeNAMEHex(s string) ([8]byte, error) {
 	var b [8]byte
 	if len(s) != 16 {
-		return b, fmt.Errorf("isoxml: NAME hex must be 16 chars, got %d (%q)", len(s), s)
+		return b, fmt.Errorf("%w, got %d (%q)", errNAMEHexLength, len(s), s)
 	}
 	raw, err := hex.DecodeString(s)
 	if err != nil {
@@ -251,6 +254,8 @@ func (ig NAMEIndustryGroup) Label() string {
 // within Industry Group 2 (Agricultural & Forestry), or "" if unrecognised.
 // Vehicle System labels are Industry Group-dependent; this method covers the
 // IG-2 namespace only.
+//
+//nolint:gocyclo // a flat lookup switch over the IG-2 Vehicle System codes; splitting it would hide the table.
 func (vs NAMEVehicleSystem) AgLabel() string {
 	switch vs {
 	case NAMEVSAgNonSpecific:

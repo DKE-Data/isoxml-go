@@ -1,0 +1,53 @@
+# Test data
+
+`taskdata/` holds real ISO 11783-10 TASKDATA sets that the tests in
+`isoxml/fixtures_test.go` parse and round-trip. Each directory is one
+transfer set, copied byte for byte from a public repository published under
+the Apache License 2.0, the same licence as this repository. Datasets from
+DKE's own tools were not used: they are released for internal use only, or
+contain names of real people. `SHA256SUMS`
+lists the checksum of every file; run `shasum -a 256 -c ../SHA256SUMS` from
+`taskdata/` to verify them.
+
+## Rules for adding a fixture
+
+This repository is public. Add a file only when its source already
+publishes it under a licence compatible with Apache-2.0, or when you
+generated it yourself. Before committing:
+
+- Check every designator and contact attribute (`CTR`, `FRM`, `WKR`, `PFD`,
+  `TSK`) for names, addresses, e-mail addresses or phone numbers of real
+  people. Skip the file, or pick another one, when it contains any.
+- Never commit data that a customer or partner released only for internal
+  use, even when it is stored in another DKE repository.
+- Never commit the ISOBUS data dictionary (`isobus_ddentity.csv` or exports
+  of it). It is licensed from ISO and may not be redistributed.
+- Record the source below and add the file to `SHA256SUMS`.
+
+## Sources
+
+| Directory | Origin | With TLG | Source |
+| --- | --- | --- | --- |
+| `agco-field-logistics-guidance` | Guidance export from AGCO Field Logistics (geo-bird), version 4 | no | [Josephinum-Research/isoxml-py] `test/resources/isoxml/v4/geobird/guidance_v4-4/` |
+| `cci-timelog-headers` | CCI task controller 3.0 recording, anonymised by the publisher, 21 timelogs | yes, headers only | [dev4Agriculture/isoxml-dotnet] `Dev4Agriculture.ISO11783.ISOXML.Test/testdata/TimeLogs/BrokenTimeLogs/` |
+| `cnh-intelliview-guidance` | New Holland T7 with an IntelliView 12 terminal (CNH Industrial), guidance patterns and link list | no | [Josephinum-Research/isoxml-py] `test/resources/isoxml/v4/cnh_export/` |
+| `deutz-fahr-external-files` | Deutz-Fahr 6140 (SDF Guidance task controller) with Farmdok, external files (XFR) and link list | no | [Josephinum-Research/isoxml-py] `test/resources/isoxml/v4/deutz_export/` |
+| `farmdok-seeding-prescription` | Farmdok seeding prescription map, version 4.3 | no | [Josephinum-Research/isoxml-py] `test/resources/isoxml/v4/farmdoc/seeding/` |
+| `kverneland-imt-timelog` | Kverneland Group IMT task controller, plugfest devices, timelog and two type 2 grids | yes | [dev4Agriculture/isoxml-dotnet] `Dev4Agriculture.ISO11783.ISOXML.Test/testdata/LoadFromStream/SingleDPD.zip`, extracted |
+| `onesoil-grid-type2` | OneSoil variable-rate map, version 3, three type 2 grids | no | [Josephinum-Research/isoxml-py] `test/resources/isoxml/v3/onesoil_demo/` |
+
+Source commits:
+
+- [Josephinum-Research/isoxml-py] at `8ae036d71c88b327a9139d0e73602e84d961fe8c`
+- [dev4Agriculture/isoxml-dotnet] at `4ce66504fd82acf2655d7e98cd998719bd78b830`
+
+Known defects kept on purpose, because they are part of the real files:
+
+- `cci-timelog-headers`: the binary timelog files are not included (the
+  source publishes them deliberately corrupted, and they total about 4 MB).
+  `TLG00003.xml` is truncated in the source; the tests expect it to fail.
+- `onesoil-grid-type2` declares version 3 but uses point type 10, which
+  version 4 introduced.
+
+[Josephinum-Research/isoxml-py]: https://github.com/Josephinum-Research/isoxml-py
+[dev4Agriculture/isoxml-dotnet]: https://github.com/dev4Agriculture/isoxml-dotnet
