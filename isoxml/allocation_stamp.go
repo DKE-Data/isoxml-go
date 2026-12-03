@@ -11,6 +11,9 @@ type AllocationStamp struct {
 	Duration uint64              `xml:"C,attr,omitempty"`
 	Type     AllocationStampType `xml:"D,attr"`
 	Position *Position           `xml:"PTN,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // AllocationStampType classifies an AllocationStamp. ISO 11783-10:2015 §D.2.

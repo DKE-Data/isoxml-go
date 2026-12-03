@@ -14,6 +14,9 @@ type DeviceElement struct {
 	DeviceElementNumber     uint16                   `xml:"E,attr"`
 	ParentObjectId          uint16                   `xml:"F,attr"`
 	DeviceObjectReference   []*DeviceObjectReference `xml:"DOR,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // DeviceElementType selects the role a DeviceElement plays inside its Device's

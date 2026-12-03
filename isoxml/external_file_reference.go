@@ -8,6 +8,9 @@ package isoxml
 type ExternalFileReference struct {
 	Filename string           `xml:"A,attr"`
 	Filetype ExternalFileType `xml:"B,attr"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // ExternalFileType selects the format of an externally referenced file.

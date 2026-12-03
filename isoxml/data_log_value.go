@@ -12,4 +12,7 @@ type DataLogValue struct {
 	DataLogPGN         uint64 `xml:"D,attr,omitempty"`
 	DataLogPGNStartBit uint8  `xml:"E,attr,omitempty"`
 	DataLogPGNStopBit  uint8  `xml:"F,attr,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

@@ -8,6 +8,9 @@ type LineString struct {
 	LinestringColour     uint8          `xml:"E,attr,omitempty"`
 	LinestringId         string         `xml:"F,attr,omitempty"`
 	Points               []*Point       `xml:"PNT"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // LineStringType classifies a LineString's role. ISO 11783-10:2015 §D.33.

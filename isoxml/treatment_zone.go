@@ -6,4 +6,7 @@ type TreatmentZone struct {
 	TreatmentZoneColour     uint8                  `xml:"C,attr,omitempty"`
 	Polygon                 []*Polygon             `xml:"PLN,omitempty"`
 	ProcessDataVariable     []*ProcessDataVariable `xml:"PDV,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

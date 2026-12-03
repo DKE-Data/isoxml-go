@@ -21,6 +21,9 @@ type GuidancePattern struct {
 	NumberOfSwathsRight                 uint64                              `xml:"O,attr,omitempty"`
 	LineString                          *LineString                         `xml:"LSG"`
 	BoundaryPolygon                     []*Polygon                          `xml:"PLN,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // GuidancePatternType selects the geometric class of a GuidancePattern.

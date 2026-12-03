@@ -10,4 +10,7 @@ type Farm struct {
 	FarmState      string `xml:"G,attr,omitempty"`
 	FarmCountry    string `xml:"H,attr,omitempty"`
 	CustomerIdRef  string `xml:"I,attr,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

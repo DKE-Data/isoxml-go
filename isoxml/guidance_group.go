@@ -8,4 +8,7 @@ type GuidanceGroup struct {
 	GuidanceGroupDesignator string             `xml:"B,attr,omitempty"`
 	GuidancePattern         []*GuidancePattern `xml:"GPN"`
 	BoundaryPolygon         []*Polygon         `xml:"PLN,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

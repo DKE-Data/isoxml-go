@@ -215,3 +215,90 @@ func (c *GridCells) Bounds(row, column int) GridBounds {
 		MaxEast:  minEast + g.GridCellEastSize,
 	}
 }
+
+// NewCells returns cells for writing the grid file of g, which task holds:
+// every cell of a type 1 grid refers to treatment zone code 0 and every
+// value of a type 2 grid is 0 until set. The grid must have the type,
+// row and column counts and, for type 2, the TreatmentZoneCode it will be
+// written with.
+func (g *Grid) NewCells(task *Task) (*GridCells, error) {
+	if task == nil {
+		return nil, fmt.Errorf("%w: %s: no task", ErrInvalidGrid, g.Filename)
+	}
+	c := &GridCells{Grid: g, Task: task}
+	cellBytes, err := c.prepare()
+	if err != nil {
+		return nil, err
+	}
+	size, ok := gridFileSize(g.GridMaximumRow, g.GridMaximumColumn, cellBytes)
+	if !ok || size > math.MaxInt {
+		return nil, fmt.Errorf("%w: %s: %d rows and %d columns are too many", ErrInvalidGrid, g.Filename,
+			g.GridMaximumRow, g.GridMaximumColumn)
+	}
+	c.Rows, c.Columns = int(g.GridMaximumRow), int(g.GridMaximumColumn) //nolint:gosec // gridFileSize bounds both
+	c.data = make([]byte, size)
+	return c, nil
+}
+
+// SetTreatmentZone sets the cell at row and column of a type 1 grid to the
+// zone with the given code. The zone must be one of the task's.
+func (c *GridCells) SetTreatmentZone(row, column int, code uint8) error {
+	if c.Grid.GridType != GridTypeType1 {
+		return fmt.Errorf("%w: %s: treatment zone codes are for type 1 grids", ErrInvalidGrid, c.Grid.Filename)
+	}
+	if err := c.checkCell(row, column); err != nil {
+		return err
+	}
+	if c.zones[code] == nil {
+		return fmt.Errorf("%w: %s: task %s has no treatment zone %d", ErrInvalidGrid, c.Grid.Filename, c.Task.TaskId, code)
+	}
+	c.data[row*c.Columns+column] = code
+	return nil
+}
+
+// SetValues sets the values of the cell at row and column of a type 2
+// grid, one per process data variable of the grid's treatment zone, in
+// order.
+func (c *GridCells) SetValues(row, column int, values ...int32) error {
+	if c.Grid.GridType != GridTypeType2 {
+		return fmt.Errorf("%w: %s: cell values are for type 2 grids", ErrInvalidGrid, c.Grid.Filename)
+	}
+	if err := c.checkCell(row, column); err != nil {
+		return err
+	}
+	pdvs := len(c.TreatmentZone.ProcessDataVariable)
+	if len(values) != pdvs {
+		return fmt.Errorf("%w: %s: %d values for %d process data variables", ErrInvalidGrid, c.Grid.Filename, len(values), pdvs)
+	}
+	b := c.data[(row*c.Columns+column)*gridType2ValueBytes*pdvs:]
+	for i, v := range values {
+		binary.LittleEndian.PutUint32(b[i*gridType2ValueBytes:], uint32(v)) //nolint:gosec // two's complement of a signed value
+	}
+	return nil
+}
+
+func (c *GridCells) checkCell(row, column int) error {
+	if row < 0 || row >= c.Rows || column < 0 || column >= c.Columns {
+		return fmt.Errorf("%w: %s: cell (%d, %d) out of range %d×%d", ErrInvalidGrid, c.Grid.Filename, row, column, c.Rows, c.Columns)
+	}
+	return nil
+}
+
+// WriteTo writes the grid file: the cells row by row, starting with the
+// southernmost row, in the layout DecodeCells reads. A type 1 grid fails
+// with ErrInvalidGrid while a cell refers to a zone the task lacks.
+func (c *GridCells) WriteTo(w io.Writer) (int64, error) {
+	if c.Grid.GridType == GridTypeType1 {
+		for i, code := range c.data {
+			if c.zones[code] == nil {
+				return 0, fmt.Errorf("%w: %s: cell at row %d, column %d refers to treatment zone %d, which task %s lacks",
+					ErrInvalidGrid, c.Grid.Filename, i/c.Columns, i%c.Columns, code, c.Task.TaskId)
+			}
+		}
+	}
+	n, err := w.Write(c.data)
+	if err != nil {
+		return int64(n), fmt.Errorf("%w: %s: %w", ErrWritingFile, c.Grid.Filename, err)
+	}
+	return int64(n), nil
+}

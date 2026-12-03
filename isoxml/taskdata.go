@@ -40,6 +40,9 @@ type ISO11783TaskData struct {
 	ValuePresentation          []*ValuePresentation          `xml:"VPN,omitempty"`
 	Worker                     []*Worker                     `xml:"WKR,omitempty"`
 	ExternalFileReference      []*ExternalFileReference      `xml:"XFR,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // DataTransferOrigin identifies which system most recently generated this

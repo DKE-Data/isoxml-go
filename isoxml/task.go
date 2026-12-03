@@ -24,6 +24,9 @@ type Task struct {
 	Grid                          []*Grid               `xml:"GRD,omitempty"`
 	ControlAssignment             []*ControlAssignment  `xml:"CAT,omitempty"`
 	GuidanceAllocation            []*GuidanceAllocation `xml:"GAN,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // TaskStatus is the lifecycle state of a Task. ISO 11783-10:2015 §D.46.

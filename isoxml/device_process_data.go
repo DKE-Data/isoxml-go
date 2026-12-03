@@ -13,6 +13,9 @@ type DeviceProcessData struct {
 	DeviceProcessDataTriggerMethods DeviceProcessDataTriggerMethods `xml:"D,attr"`
 	DeviceProcessDataDesignator     string                          `xml:"E,attr,omitempty"`
 	DeviceValuePresentationObjectId uint16                          `xml:"F,attr,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // DeviceProcessDataProperty is a bit-flag (0–7) describing a ProcessDataVariable's

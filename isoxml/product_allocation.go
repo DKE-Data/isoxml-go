@@ -13,6 +13,9 @@ type ProductAllocation struct {
 	DeviceElementIdRef     string           `xml:"E,attr,omitempty"`
 	ValuePresentationIdRef string           `xml:"F,attr,omitempty"`
 	AllocationStamp        *AllocationStamp `xml:"ASP,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // TransferMode distinguishes the three kinds of bin-quantity allocation.

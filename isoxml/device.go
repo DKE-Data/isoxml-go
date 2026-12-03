@@ -18,6 +18,9 @@ type Device struct {
 	DeviceProperty          []*DeviceProperty          `xml:"DPT,omitempty"`
 	DeviceProcessData       []*DeviceProcessData       `xml:"DPD,omitempty"`
 	DeviceValuePresentation []*DeviceValuePresentation `xml:"DVP,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // ClientNAMEParsed decodes the ClientNAME hex string into a structured NAME.

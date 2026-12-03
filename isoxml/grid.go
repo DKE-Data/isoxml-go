@@ -13,6 +13,9 @@ type Grid struct {
 	Filelength        uint64   `xml:"H,attr,omitempty"`
 	GridType          GridType `xml:"I,attr"`
 	TreatmentZoneCode uint8    `xml:"J,attr,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // GridType selects the binary encoding of the gridcell file backing a

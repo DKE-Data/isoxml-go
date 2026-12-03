@@ -19,6 +19,9 @@ type DataLogTrigger struct {
 	DataLogPGN              uint64        `xml:"J,attr,omitempty"`
 	DataLogPGNStartBit      uint8         `xml:"K,attr,omitempty"`
 	DataLogPGNStopBit       uint8         `xml:"L,attr,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // DataLogMethod is a bit-flag (1–31) selecting how the TC should sample the

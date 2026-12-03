@@ -4,6 +4,9 @@ type ProductGroup struct {
 	ProductGroupId         string           `xml:"A,attr"`
 	ProductGroupDesignator string           `xml:"B,attr"`
 	ProductGroupType       ProductGroupType `xml:"C,attr"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // ProductGroupType distinguishes a group of substance Products from a group

@@ -9,4 +9,7 @@ type CropVariety struct {
 	// type "CropType", cross-referencing a commodity with the CropVariety
 	// attribute of a Partfield. Optional; introduced in ISO 11783-10 version 4.
 	ProductIdRef string `xml:"C,attr,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

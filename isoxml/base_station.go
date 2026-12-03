@@ -8,4 +8,7 @@ type BaseStation struct {
 	BaseStationNorth      Decimal9 `xml:"C,attr"`
 	BaseStationEast       Decimal9 `xml:"D,attr"`
 	BaseStationUp         int64    `xml:"E,attr"` // millimetres above the WGS84 ellipsoid
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

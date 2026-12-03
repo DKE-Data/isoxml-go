@@ -12,6 +12,9 @@ type TaskControllerCapabilities struct {
 	NumberOfBoomsSectionControl    uint8 `xml:"E,attr"`
 	NumberOfSectionsSectionControl uint8 `xml:"F,attr"`
 	NumberOfControlChannels        uint8 `xml:"G,attr"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // TaskControllerControlFunctionNAMEParsed decodes the task controller's

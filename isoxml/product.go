@@ -13,6 +13,9 @@ type Product struct {
 	DensityVolumePerCount  string      `xml:"J,attr,omitempty"`
 	// ProductRelation lists the ingredients when ProductType is Mixture or TemporaryMixture.
 	ProductRelation []*ProductRelation `xml:"PRN,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // ProductType selects whether a Product is a single substance or a recipe.

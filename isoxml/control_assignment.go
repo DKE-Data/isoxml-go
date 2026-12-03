@@ -13,6 +13,9 @@ type ControlAssignment struct {
 	UserDeviceElementNumber    uint16           `xml:"F,attr"`
 	ProcessDataDDI             string           `xml:"G,attr"`
 	AllocationStamp            *AllocationStamp `xml:"ASP,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // SourceClientNAMEParsed decodes the SourceClientNAME hex string into a NAME.

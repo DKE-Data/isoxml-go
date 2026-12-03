@@ -14,4 +14,7 @@ type Partfield struct {
 	LineString          []*LineString    `xml:"LSG,omitempty"`
 	Point               []*Point         `xml:"PNT,omitempty"`
 	GuidanceGroup       []*GuidanceGroup `xml:"GGP,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

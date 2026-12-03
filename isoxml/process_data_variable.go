@@ -9,4 +9,7 @@ type ProcessDataVariable struct {
 	ActualCulturalPracticeValue int64                  `xml:"F,attr,omitempty"`
 	ElementTypeInstanceValue    string                 `xml:"G,attr,omitempty"`
 	ProcessDataVariable         []*ProcessDataVariable `xml:"PDV,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

@@ -10,6 +10,9 @@ type AttachedFile struct {
 	FileType              uint8                `xml:"D,attr"`
 	FileVersion           string               `xml:"E,attr,omitempty"`
 	FileLength            uint64               `xml:"F,attr,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // AttachedFilePreserve tells a receiving system whether it must keep the

@@ -8,4 +8,7 @@ type CommentAllocation struct {
 	CodedCommentListValueIdRef string           `xml:"B,attr,omitempty"`
 	FreeCommentText            string           `xml:"C,attr,omitempty"`
 	AllocationStamp            *AllocationStamp `xml:"ASP,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

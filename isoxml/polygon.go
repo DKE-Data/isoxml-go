@@ -7,6 +7,9 @@ type Polygon struct {
 	PolygonColour     uint8         `xml:"D,attr,omitempty"`
 	PolygonId         string        `xml:"E,attr,omitempty"`
 	LineString        []*LineString `xml:"LSG"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // PolygonType classifies a Polygon. ISO 11783-10:2015 §D.39.

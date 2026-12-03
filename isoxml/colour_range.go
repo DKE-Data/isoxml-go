@@ -7,4 +7,7 @@ type ColourRange struct {
 	MinimumValue int64 `xml:"A,attr"`
 	MaximumValue int64 `xml:"B,attr"`
 	Colour       uint8 `xml:"C,attr"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
