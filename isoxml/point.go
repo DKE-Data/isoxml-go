@@ -16,6 +16,11 @@ type Point struct {
 	// (PNT[0-9]{5}.BIN) that replaces the attributes of this element.
 	Filename   string `xml:"J,attr,omitempty"`
 	Filelength uint64 `xml:"K,attr,omitempty"`
+	// BinaryFields lists, for a binary point, the attributes whose values
+	// the file holds. ISO 11783-10 marks them with an empty value in the
+	// XML; unmarshalling records them here and marshalling writes them
+	// empty again. The struct fields of these attributes are zero.
+	BinaryFields PointFields `xml:"-"`
 }
 
 // PointType classifies the meaning of a Point. ISO 11783-10:2015 §D.38.
