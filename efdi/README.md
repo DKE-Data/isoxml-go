@@ -30,7 +30,9 @@ byte-for-byte copies of
 directory `dotnet/agrirouter/protobuf/technicalmessagetype/`. Their proto
 packages are `efdi` and `agrirouter.technicalmessagetype`. IO-Tool's copies
 (`grpc-efdi.proto` and `gps.proto`) differ only in the package name,
-comments and whitespace, so the wire format and the JSON are the same.
+comments and whitespace, so the wire format and the JSON are the same. The
+one exception is a `google.protobuf.Any` in an `extension` field that packs an
+EFDI message: its type URL names the proto package.
 
 The generated types register under the proto names `efdi.*` and
 `agrirouter.technicalmessagetype.GPSList`. A binary must not also link
@@ -55,4 +57,6 @@ the same checks against payloads that cannot be published here.
 ## Versioning
 
 This module is released on its own, with tags `efdi/vMAJOR.MINOR.PATCH`, under
-the rules in [CHANGELOG.md](../CHANGELOG.md).
+the rules in [CHANGELOG.md](../CHANGELOG.md). Once such tags exist, set
+`GORELEASER_CURRENT_TAG` to the root tag when running `make gorelease`, so
+goreleaser does not pick up an `efdi/` tag.

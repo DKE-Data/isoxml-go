@@ -45,6 +45,7 @@ func TestPayloads_Golden(t *testing.T) {
 
 	compared := checkPayloadDir(t, dir)
 
+	require.Positive(t, compared, "no entry in %s has a Java JSON reference", dir)
 	t.Logf("compared %d entries with their Java JSON", compared)
 }
 

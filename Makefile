@@ -10,7 +10,7 @@ test:
 
 .PHONY: tidy
 tidy:
-	for m in $(MODULES); do (cd $$m && go mod tidy) || exit 1; done
+	for m in $(MODULES) efdi/internal/tools; do (cd $$m && go mod tidy) || exit 1; done
 
 .PHONY: vet
 vet:

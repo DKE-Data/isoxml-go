@@ -124,6 +124,14 @@ jobs:
       - name: check the tools module is tidy
         working-directory: efdi/internal/tools
         run: go mod tidy -diff
+      - name: check protoc-gen-go matches the protobuf runtime
+        run: |
+          tool=$(cd internal/tools && go list -m -f '{{.Version}}' google.golang.org/protobuf)
+          runtime=$(go list -m -f '{{.Version}}' google.golang.org/protobuf)
+          test "$tool" = "$runtime" || {
+            echo "::error::protoc-gen-go $tool in internal/tools/go.mod differs from google.golang.org/protobuf $runtime in go.mod."
+            exit 1
+          }
       - run: go generate ./...
       - name: check the generated code is up to date
         run: |

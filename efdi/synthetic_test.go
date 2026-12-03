@@ -108,9 +108,9 @@ func syntheticDevice() *efdi.Device {
 	return &efdi.Device{
 		DeviceId:                uid(math.MinInt64, "DVC"),
 		DeviceDesignator:        "Synthetic sprayer",
-		ClientName:              []byte{0xa0, 0x00, 0x84, 0x00, 0x0d, 0x75, 0x50, 0xd6},
+		ClientName:              []byte{0xa0, 0x00, 0x84, 0x00, 0x00, 0x00, 0x00, 0x01},
 		DeviceStructureLabel:    []byte("1234567"),
-		DeviceLocalizationLabel: []byte{0xff, 0x00, 0x00, 0x00, 0x00, 0x6e, 0x65},
+		DeviceLocalizationLabel: []byte{0xff, 0x00, 0x00, 0x00, 0x00, 0x64, 0x65},
 		DeviceElement: []*efdi.DeviceElement{
 			{
 				DeviceElementId:         uid(1, "DET"),

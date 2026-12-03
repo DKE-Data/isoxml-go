@@ -51,5 +51,6 @@ the layout above (`<zip name without .zip>/<entry>.json`), and run:
 EFDI_GOLDEN_DIR=/path/to/dir go test -race -run TestPayloads_Golden -v ./...
 ```
 
-`TestPayloads_Golden` skips when `EFDI_GOLDEN_DIR` is unset, and skips the
-JSON comparison for an entry without a JSON file.
+`TestPayloads_Golden` skips when `EFDI_GOLDEN_DIR` is unset. It skips the
+JSON comparison for an entry without a JSON file, but fails when no entry has
+one.
