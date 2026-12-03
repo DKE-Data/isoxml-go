@@ -296,3 +296,17 @@ func TestSetWriter_BuildsASet(t *testing.T) {
 	assert.Equal(t, int64(-5), read.Cell(1, 2).Values[1].Value)
 	assert.Equal(t, int64(0), read.Cell(0, 0).Values[0].Value)
 }
+
+func TestWriteTaskDataSet_CopiesAttachedFiles(t *testing.T) {
+	const doc = `<ISO11783_TaskData VersionMajor="4" VersionMinor="3" DataTransferOrigin="1">` +
+		`<AFE A="NOTES.TXT" B="1" C="" D="1"/><AFE A="MISSING.TXT" B="1" C="" D="1"/></ISO11783_TaskData>`
+	set, err := isoxml.ReadTaskDataSet(mapFSOf(map[string][]byte{
+		"TASKDATA/TASKDATA.XML": []byte(doc), "TASKDATA/notes.txt": []byte("hello"),
+	}))
+	require.NoError(t, err)
+	var buf bytes.Buffer
+	require.NoError(t, set.WriteZip(&buf))
+	files := writtenFiles(t, buf.Bytes())
+	assert.Equal(t, []byte("hello"), files["NOTES.TXT"], "named as the AFE names it")
+	assert.Len(t, files, 2, "a missing attached file is skipped")
+}

@@ -39,7 +39,7 @@ func TestWriter_MatchesJavaWriter(t *testing.T) {
 	require.NotEmpty(t, zips, "no zip in %s", dir)
 	for _, path := range zips {
 		t.Run(filepath.Base(path), func(t *testing.T) {
-			data, err := os.ReadFile(path) //nolint:gosec // a test input the developer names
+			data, err := os.ReadFile(path)
 			require.NoError(t, err)
 			assertWriterMatchesJava(t, zipFS(t, data))
 		})
@@ -138,4 +138,3 @@ func zipFS(t *testing.T, data []byte) fs.FS {
 	}
 	return m
 }
-

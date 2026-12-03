@@ -217,9 +217,10 @@ func TestFixtures_CoverEveryDirectory(t *testing.T) {
 
 // TestFixtures_RoundTrip checks that the XML the library writes for a fixture
 // keeps every element the model parsed, and that it is stable: parsing it and
-// writing it again yields the same bytes and the same model. The first parse
-// is lossy by design (unknown elements are dropped and Decimal9 values are
-// capped at nine fraction digits), so the original bytes are not the reference.
+// writing it again yields the same bytes and the same model. The first write
+// caps Decimal9 values at nine fraction digits, so the original bytes are
+// not the reference; TestWriteTaskDataSet_RoundTripsEveryFixture compares
+// the canonical forms.
 func TestFixtures_RoundTrip(t *testing.T) {
 	for _, fx := range fixtures {
 		t.Run(fx.dir, func(t *testing.T) {
