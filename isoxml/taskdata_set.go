@@ -30,7 +30,8 @@ var (
 type ReadOption func(*readOptions)
 
 type readOptions struct {
-	maxXMLBytes int64
+	maxXMLBytes    int64
+	maxBinaryBytes int64
 }
 
 // WithMaxXMLBytes limits the bytes that TASKDATA.XML, the external files and
@@ -42,6 +43,18 @@ type readOptions struct {
 func WithMaxXMLBytes(n int64) ReadOption {
 	return func(o *readOptions) {
 		o.maxXMLBytes = n
+	}
+}
+
+// WithMaxBinaryBytes limits the bytes that ReadGrid and ReadBinaryPoints
+// read from one grid or binary point file, after decompression. Reading a
+// larger file fails with an error wrapping ErrSetTooLarge. Set it for
+// untrusted input: WithMaxXMLBytes does not count binary files, and a
+// decoded binary point takes about a hundred times the bytes of its record.
+// Zero or a negative value means no limit, which is the default.
+func WithMaxBinaryBytes(n int64) ReadOption {
+	return func(o *readOptions) {
+		o.maxBinaryBytes = n
 	}
 }
 
@@ -73,6 +86,9 @@ type TaskDataSet struct {
 	// budget is the number of XML bytes still allowed, or negative when
 	// there is no limit.
 	budget int64
+	// maxBinaryBytes limits each binary file decoded through the set, or is
+	// zero when there is no limit.
+	maxBinaryBytes int64
 }
 
 // ReadTaskDataSet reads the transfer set in fsys.
@@ -80,7 +96,7 @@ type TaskDataSet struct {
 // TASKDATA.XML is found by name, ignoring case, at any depth of fsys, as
 // IO-Tool does for uploaded zips. When several files match, the one closest
 // to the root wins, and among those the first in lexical order. Companion
-// files (external XML files, TLG and grid files) are also matched ignoring
+// files (external XML files, TLG, grid and binary point files) are also matched ignoring
 // case: in the directory of TASKDATA.XML first, then in the closest other
 // directory of fsys that does not hold another TASKDATA.XML.
 //
@@ -97,6 +113,9 @@ func ReadTaskDataSet(fsys fs.FS, opts ...ReadOption) (*TaskDataSet, error) {
 	s := &TaskDataSet{fsys: fsys, byName: map[string][]string{}, budget: -1}
 	if o.maxXMLBytes > 0 {
 		s.budget = o.maxXMLBytes
+	}
+	if o.maxBinaryBytes > 0 {
+		s.maxBinaryBytes = o.maxBinaryBytes
 	}
 	if err := s.index(); err != nil {
 		return nil, err
@@ -147,7 +166,7 @@ const (
 	BinaryFileKindPoint   BinaryFileKind = "PNT" // a binary Point: a file of points
 )
 
-// BinaryFileReference is a binary file that a Task of the set refers to.
+// BinaryFileReference is a binary file that the set refers to.
 type BinaryFileReference struct {
 	Kind BinaryFileKind
 	// Task is the Task that holds the element, or nil for a binary point
@@ -170,10 +189,8 @@ type BinaryFileReference struct {
 	BinaryPath string
 }
 
-// BinaryFiles lists the binary files of the set without reading them: for
-// every Task in document order its TLG files, its grid files and the binary
-// point files in its treatment zones, then the binary point files of every
-// Partfield (in its polygons, line strings, points and guidance groups).
+// BinaryFiles lists the TLG and grid files of every Task, in document order,
+// without reading them. Binary point files are listed by BinaryPointFiles.
 func (s *TaskDataSet) BinaryFiles() []BinaryFileReference {
 	var refs []BinaryFileReference
 	for _, task := range s.TaskData.Task {
@@ -199,6 +216,18 @@ func (s *TaskDataSet) BinaryFiles() []BinaryFileReference {
 				BinaryPath: binary,
 			})
 		}
+	}
+	return refs
+}
+
+// BinaryPointFiles lists the binary point files (PNT elements with a
+// Filename) without reading them: for every Task in document order those in
+// its treatment zones, then those of every Partfield (in its polygons, line
+// strings, points and guidance groups). The references have the kind
+// BinaryFileKindPoint; Task is nil for a point outside a Task.
+func (s *TaskDataSet) BinaryPointFiles() []BinaryFileReference {
+	var refs []BinaryFileReference
+	for _, task := range s.TaskData.Task {
 		for _, tzn := range task.TreatmentZone {
 			refs = s.appendPointFiles(refs, task, tzn.Polygon, nil, nil)
 		}
@@ -255,7 +284,7 @@ func (s *TaskDataSet) ReadGrid(task *Task, grid *Grid) (*GridCells, error) {
 		return nil, err
 	}
 	defer f.Close()
-	return grid.DecodeCells(task, f)
+	return grid.DecodeCells(task, s.limitBinary(f, grid.Filename))
 }
 
 // ReadBinaryPoints reads and decodes the binary point file that p names.
@@ -268,7 +297,16 @@ func (s *TaskDataSet) ReadBinaryPoints(p *Point) ([]PointGeometry, error) {
 		return nil, err
 	}
 	defer f.Close()
-	return DecodeBinaryPoints(p, f)
+	return DecodeBinaryPoints(p, s.limitBinary(f, p.Filename))
+}
+
+// limitBinary applies WithMaxBinaryBytes to a binary file.
+func (s *TaskDataSet) limitBinary(r io.Reader, name string) io.Reader {
+	if s.maxBinaryBytes <= 0 {
+		return r
+	}
+	remaining := s.maxBinaryBytes
+	return &budgetReader{r: r, remaining: &remaining, name: name + ".BIN"}
 }
 
 func (s *TaskDataSet) openBinary(name string) (fs.File, error) {
@@ -428,6 +466,8 @@ func (s *TaskDataSet) decode(name string, v any) error {
 type budgetReader struct {
 	r         io.Reader
 	remaining *int64
+	// name, when set, is added to the error.
+	name string
 }
 
 func (b *budgetReader) Read(p []byte) (int, error) {
@@ -435,6 +475,9 @@ func (b *budgetReader) Read(p []byte) (int, error) {
 		var probe [1]byte
 		n, err := b.r.Read(probe[:])
 		if n > 0 {
+			if b.name != "" {
+				return 0, fmt.Errorf("%w: %s", ErrSetTooLarge, b.name)
+			}
 			return 0, ErrSetTooLarge
 		}
 		return 0, err

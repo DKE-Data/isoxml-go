@@ -65,7 +65,10 @@ Every pull request that changes the library adds a line under
   and 2 into `GridCells`: per cell the treatment zone and its process data
   values (`GridCell`, `GridValue`), and the cell area (`GridBounds`).
   Wrong file sizes and unknown treatment zone codes fail with
-  `ErrInvalidGrid`.
+  `ErrInvalidGrid`. Unlike IO-Tool's Java code, a type 2 cell holds a value
+  for every process data variable of the template zone, not only for those
+  with a value of 0, and a file with missing or extra bytes is rejected
+  rather than read in part.
 - `Polygon.Geometry`, `LineString.Geometry` and `Point.Geometry` convert
   geometry with its attributes into `PolygonGeometry`, `LineStringGeometry`
   and `PointGeometry`. Polygon rings are closed and oriented (exterior
@@ -75,7 +78,10 @@ Every pull request that changes the library adds a line under
 - Binary point files (`PNT*.BIN`): `DecodeBinaryPoints`,
   `TaskDataSet.ReadBinaryPoints` (a `BinaryPointReader` for the `Geometry`
   methods), `Point.BinaryFields` with the `PointField` constants, and
-  `TaskDataSet.BinaryFiles` lists them with kind `BinaryFileKindPoint`.
+  `TaskDataSet.BinaryPointFiles`, which lists them with kind
+  `BinaryFileKindPoint`.
+- `WithMaxBinaryBytes` limits each grid or binary point file that
+  `ReadGrid` and `ReadBinaryPoints` read, for untrusted uploads.
 
 ### Fixed
 

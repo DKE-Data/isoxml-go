@@ -79,7 +79,12 @@ func (b GridBounds) Ring() Ring {
 // A type 1 grid holds one byte per cell, the code of a TreatmentZone of
 // task. A type 2 grid holds, per cell, one signed 32-bit little-endian value
 // per process data variable of the zone that g.TreatmentZoneCode refers to.
-// The file must have exactly the size that g's row and column counts imply,
+// Every direct variable of that zone counts, whatever its ProcessDataValue;
+// IO-Tool's Java code counted only those with a value of 0, which gives the
+// same result for every fixture of this repository.
+// Unlike IO-Tool, which keeps the complete cells of a short file and ignores
+// extra bytes, the file must have exactly the size that g's row and column
+// counts imply,
 // and every code of a type 1 grid must name a zone of task; otherwise the
 // error wraps ErrInvalidGrid.
 func (g *Grid) DecodeCells(task *Task, r io.Reader) (*GridCells, error) {
@@ -156,11 +161,11 @@ func gridFileSize(rows, columns uint64, cellBytes int) (int64, bool) {
 	if rows > math.MaxInt32 || columns > math.MaxInt32 {
 		return 0, false
 	}
-	size := rows * columns * uint64(cellBytes) //nolint:gosec // cellBytes is positive and small
-	if size > maxSize {
+	per := uint64(cellBytes) //nolint:gosec // cellBytes is positive
+	if per == 0 || rows*columns > maxSize/per {
 		return 0, false
 	}
-	return int64(size), true
+	return int64(rows * columns * per), true //nolint:gosec // bounded by maxSize above
 }
 
 func sizeText(have int, want int64) string {

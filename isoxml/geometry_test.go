@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -293,16 +294,83 @@ func TestPoint_BinaryRoundTrip(t *testing.T) {
 	assert.Equal(t, 2, strings.Count(string(out), "<PNT "))
 }
 
-func TestBinaryFiles_ListsPointFiles(t *testing.T) {
+func TestBinaryPointFiles(t *testing.T) {
 	set := readSet(t, "synthetic-geometry")
-	refs := set.BinaryFiles()
-	require.Len(t, refs, 2)
-	assert.Equal(t, isoxml.BinaryFileKindGrid, refs[0].Kind)
-	pnt := refs[1]
+	grids := set.BinaryFiles()
+	require.Len(t, grids, 1, "BinaryFiles keeps listing TLG and grid files only")
+	assert.Equal(t, isoxml.BinaryFileKindGrid, grids[0].Kind)
+
+	refs := set.BinaryPointFiles()
+	require.Len(t, refs, 1)
+	pnt := refs[0]
 	assert.Equal(t, isoxml.BinaryFileKindPoint, pnt.Kind)
 	assert.Equal(t, "PNT00001", pnt.Name)
 	assert.Equal(t, "PNT00001.BIN", pnt.BinaryPath)
 	assert.Nil(t, pnt.Task)
 	assert.Same(t, set.TaskData.Partfield[0].Polygon[1].LineString[0].Points[0], pnt.Point)
 	assert.Empty(t, pnt.HeaderPath)
+}
+
+func TestBinaryPointFiles_EveryContainer(t *testing.T) {
+	pnt := func(n string) string { return `<PNT A="" C="" D="" J="` + n + `"/>` }
+	lsg := func(n string) string { return `<LSG A="1">` + pnt(n) + `</LSG>` }
+	doc := `<ISO11783_TaskData VersionMajor="4" VersionMinor="3" DataTransferOrigin="1">` +
+		`<PFD A="PFD1" C="F" D="1"><PLN A="1">` + lsg("PNT00001") + `</PLN>` + lsg("PNT00002") + pnt("PNT00003") +
+		`<PNT A="2" C="1" D="1"/>` +
+		`<GGP A="GGP1"><GPN A="GPN1" C="1"><LSG A="5">` + pnt("PNT00004") + `</LSG><PLN A="1">` + lsg("PNT00005") + `</PLN></GPN>` +
+		`<PLN A="1">` + lsg("PNT00006") + `</PLN></GGP></PFD>` +
+		`<TSK A="TSK1" G="1"><TZN A="1"><PLN A="2">` + lsg("PNT00007") + `</PLN></TZN></TSK>` +
+		`</ISO11783_TaskData>`
+	set, err := isoxml.ReadTaskDataSet(fstest.MapFS{
+		"TASKDATA.XML": {Data: []byte(doc)},
+		"PNT00001.BIN": {Data: []byte{}},
+	})
+	require.NoError(t, err)
+	var names []string
+	for _, ref := range set.BinaryPointFiles() {
+		names = append(names, ref.Name+" "+ref.BinaryPath)
+		if ref.Name == "PNT00007" {
+			assert.Same(t, set.TaskData.Task[0], ref.Task)
+		} else {
+			assert.Nil(t, ref.Task)
+		}
+	}
+	assert.Equal(t, []string{
+		"PNT00007 ", "PNT00001 PNT00001.BIN", "PNT00002 ", "PNT00003 ", "PNT00005 ", "PNT00004 ", "PNT00006 ",
+	}, names)
+}
+
+func TestPolygonGeometry_SkipsUnreadableBinaryRing(t *testing.T) {
+	doc := `<ISO11783_TaskData VersionMajor="4" VersionMinor="3" DataTransferOrigin="1"><PFD A="PFD1" C="F" D="1">` +
+		`<PLN A="1"><LSG A="1"><PNT A="2" C="0" D="0"/><PNT A="2" C="0" D="1"/><PNT A="2" C="1" D="1"/></LSG>` +
+		`<LSG A="2"><PNT A="" C="" D="" J="PNT00001"/></LSG></PLN></PFD></ISO11783_TaskData>`
+	set, err := isoxml.ReadTaskDataSet(fstest.MapFS{"TASKDATA.XML": {Data: []byte(doc)}})
+	require.NoError(t, err)
+	g, err := set.TaskData.Partfield[0].Polygon[0].Geometry(set)
+	require.NoError(t, err)
+	assert.Len(t, g.Exteriors, 1)
+	assert.Empty(t, g.Interiors)
+	require.Len(t, g.Skipped, 1)
+	assert.Equal(t, 1, g.Skipped[0].Index)
+	require.ErrorIs(t, g.Skipped[0], isoxml.ErrMissingFile)
+}
+
+func TestReadBinaryPoints_MaxBinaryBytes(t *testing.T) {
+	dir := filepath.Join(fixtureRoot, "synthetic-geometry")
+	set, err := isoxml.ReadTaskDataSetDir(dir, isoxml.WithMaxBinaryBytes(87))
+	require.NoError(t, err)
+	pnt := set.TaskData.Partfield[0].Polygon[1].LineString[0].Points[0]
+	_, err = set.ReadBinaryPoints(pnt)
+	require.ErrorIs(t, err, isoxml.ErrSetTooLarge)
+	assert.Contains(t, err.Error(), "PNT00001")
+
+	task := set.TaskData.Task[0]
+	_, err = set.ReadGrid(task, task.Grid[0])
+	require.NoError(t, err, "the 12-byte grid is within the limit")
+
+	set, err = isoxml.ReadTaskDataSetDir(dir, isoxml.WithMaxBinaryBytes(88))
+	require.NoError(t, err)
+	points, err := set.ReadBinaryPoints(pnt)
+	require.NoError(t, err)
+	assert.Len(t, points, 4)
 }

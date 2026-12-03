@@ -55,6 +55,10 @@ rings, and `Geo.readBinaryPoints` for `PNT00001.BIN`. The grid tests compare a
 SHA-256 sum of the Java output for every cell. The Java code reads `PointUp`
 as a decimal although it is an integer, so it ignores that attribute; the
 binary point file therefore leaves it out, and a unit test covers it instead.
+Two differences from the Java code are deliberate and covered by unit tests:
+a type 2 grid cell holds a value for every process data variable of its
+template zone (Java counted only those with a value of 0), and a grid or
+point file with missing or extra bytes is an error.
 
 Known defects kept on purpose, because they are part of the real files:
 

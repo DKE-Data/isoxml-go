@@ -110,7 +110,8 @@ type PointGeometry struct {
 	Id         string
 	North      float64
 	East       float64
-	// Up is the altitude in millimetres, zero when not stated.
+	// Up is the altitude in millimetres, zero when not stated: like
+	// Point.PointUp, it cannot tell a stated 0 from a missing value.
 	Up     int64
 	Colour uint8
 	// HorizontalAccuracy and VerticalAccuracy are in metres, zero when not
@@ -223,8 +224,8 @@ type PolygonGeometry struct {
 	// interior). They are not matched to an exterior ring.
 	Interiors []Ring
 	// Skipped are the line strings that are not part of the geometry,
-	// because their type is neither exterior nor interior or their ring is
-	// invalid.
+	// because their type is neither exterior nor interior, their binary
+	// point file cannot be read, or their ring is invalid.
 	Skipped []*RingError
 	Polygon *Polygon
 }
@@ -249,7 +250,9 @@ func (e *RingError) Unwrap() error {
 // Geometry converts the polygon, as IO-Tool does for its map and exports.
 // Line strings of type 1 become exterior rings and those of type 2 holes;
 // other line strings, and rings that fail Ring.Validate, are left out and
-// listed in Skipped. Every ring keeps the points of the file, is closed
+// listed in Skipped, as are line strings whose binary point file cannot be
+// read or decoded (IO-Tool drops only the points of that file). Every ring
+// keeps the points of the file, is closed
 // when its last point differs from its first, and is oriented by reversing
 // it when needed. A polygon without a valid exterior ring fails
 // with an error wrapping ErrInvalidGeometry. Binary points are read through
@@ -270,8 +273,12 @@ func (p *Polygon) Geometry(bin BinaryPointReader) (PolygonGeometry, error) {
 			continue
 		}
 		line, err := lsg.Geometry(bin)
-		if err != nil {
+		if errors.Is(err, ErrBinaryPoints) {
 			return PolygonGeometry{}, err
+		}
+		if err != nil {
+			g.Skipped = append(g.Skipped, &RingError{Index: i, LineString: lsg, Err: err})
+			continue
 		}
 		ring := make(Ring, len(line.Points))
 		for j := range line.Points {

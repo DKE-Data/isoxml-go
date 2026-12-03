@@ -189,6 +189,9 @@ func TestGridCells_Errors(t *testing.T) {
 			isoxml.Grid{GridType: isoxml.GridTypeType2, TreatmentZoneCode: 1}, nil, "no process data variables"},
 		{"type 2 short file", task, isoxml.Grid{GridType: isoxml.GridTypeType2, TreatmentZoneCode: 1, GridMaximumRow: 1, GridMaximumColumn: 1},
 			[]byte{1, 0, 0}, "file has 3 bytes"},
+		{"size overflow", &isoxml.Task{TreatmentZone: []*isoxml.TreatmentZone{{TreatmentZoneCode: 1,
+			ProcessDataVariable: []*isoxml.ProcessDataVariable{{}, {}, {}, {}}}}},
+			isoxml.Grid{GridType: isoxml.GridTypeType2, TreatmentZoneCode: 1, GridMaximumRow: 1 << 30, GridMaximumColumn: 1 << 30}, nil, "too many"},
 		{"too many cells", task, isoxml.Grid{GridType: isoxml.GridTypeType1, GridMaximumRow: 1 << 40, GridMaximumColumn: 1}, nil, "too many"},
 	}
 	for _, tt := range tests {
@@ -206,4 +209,22 @@ func TestReadGrid_MissingFile(t *testing.T) {
 	task := set.TaskData.Task[0]
 	_, err = set.ReadGrid(task, &isoxml.Grid{Filename: "GRD00099", GridType: isoxml.GridTypeType1})
 	require.ErrorIs(t, err, isoxml.ErrMissingFile)
+}
+
+// TestGridCells_Type2CountsEveryVariable pins a deliberate divergence from
+// IO-Tool: its Java code counted only template variables with a
+// ProcessDataValue of 0, this library counts every direct variable.
+func TestGridCells_Type2CountsEveryVariable(t *testing.T) {
+	task := &isoxml.Task{TreatmentZone: []*isoxml.TreatmentZone{{TreatmentZoneCode: 1, ProcessDataVariable: []*isoxml.ProcessDataVariable{
+		{ProcessDataDDI: "0006", ProcessDataValue: 0}, {ProcessDataDDI: "0001", ProcessDataValue: 150},
+	}}}}
+	grid := &isoxml.Grid{GridType: isoxml.GridTypeType2, TreatmentZoneCode: 1, GridMaximumRow: 1, GridMaximumColumn: 1}
+	_, err := grid.DecodeCells(task, bytes.NewReader([]byte{1, 0, 0, 0}))
+	require.ErrorIs(t, err, isoxml.ErrInvalidGrid)
+	cells, err := grid.DecodeCells(task, bytes.NewReader([]byte{1, 0, 0, 0, 2, 0, 0, 0}))
+	require.NoError(t, err)
+	values := cells.Cell(0, 0).Values
+	require.Len(t, values, 2)
+	assert.Equal(t, int64(1), values[0].Value)
+	assert.Equal(t, int64(2), values[1].Value)
 }

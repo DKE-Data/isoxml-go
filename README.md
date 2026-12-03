@@ -35,7 +35,7 @@ set, err := isoxml.ReadTaskDataSetZip(file, size, isoxml.WithMaxXMLBytes(256<<20
 if err != nil {
 	return err
 }
-for _, ref := range set.BinaryFiles() { // TLG, grid and point files, not decoded
+for _, ref := range set.BinaryFiles() { // TLG and grid files, not decoded
 	fmt.Println(ref.Kind, ref.Name, ref.BinaryPath)
 }
 ```
@@ -46,7 +46,9 @@ for _, ref := range set.BinaryFiles() { // TLG, grid and point files, not decode
 methods of `Polygon`, `LineString` and `Point` return coordinates with their
 attributes. Polygon rings come closed, exterior rings counter-clockwise and holes
 clockwise; `Ring.Clockwise` gives the shapefile orientation. Pass the set as the
-`BinaryPointReader` so that binary point files (`PNT*.BIN`) are read.
+`BinaryPointReader` so that binary point files (`PNT*.BIN`) are read, and set
+`WithMaxBinaryBytes` for untrusted uploads: `WithMaxXMLBytes` does not count
+binary files.
 
 ```go
 task := set.TaskData.Task[0]
