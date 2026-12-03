@@ -99,7 +99,8 @@ record has its time, its position and the raw value of each logged DDI.
 `DescribeDataLogValue` resolves a value column to its device element, device
 process data and value presentation, and `Scaling.Apply` turns a raw value
 into a display value. The decoder and the scaling match IO-Tool's Java
-implementation, including how damaged files are read.
+implementation, including how damaged files are read; the doc comments of
+`TimeLogDecoder` and `ScalingOf` list the few deliberate differences.
 
 ```go
 func printTimeLog(set *isoxml.TaskDataSet, ref *isoxml.BinaryFileReference, loc *time.Location, dictionary isoxml.DDILookup) error {
@@ -108,7 +109,14 @@ func printTimeLog(set *isoxml.TaskDataSet, ref *isoxml.BinaryFileReference, loc 
 		return err
 	}
 	defer dec.Close()
+	// Resolve each value column once, not per record.
 	header := dec.Header()
+	sources := make([]*isoxml.DataLogValueSource, len(header.DataLogValues))
+	for i, dlv := range header.DataLogValues {
+		if sources[i], err = set.TaskData.DescribeDataLogValue(dlv, dictionary); err != nil {
+			return err
+		}
+	}
 	for rec, err := range dec.Records() {
 		if err != nil {
 			return err
@@ -119,10 +127,7 @@ func printTimeLog(set *isoxml.TaskDataSet, ref *isoxml.BinaryFileReference, loc 
 			return err
 		}
 		for _, v := range rec.Values {
-			src, err := set.TaskData.DescribeDataLogValue(header.DataLogValues[v.Index], dictionary)
-			if err != nil {
-				return err
-			}
+			src := sources[v.Index]
 			fmt.Println(at, rec.Position.North, rec.Position.East, src.Designator,
 				src.Scaling.Apply(int64(v.Raw)), src.Scaling.Unit)
 		}

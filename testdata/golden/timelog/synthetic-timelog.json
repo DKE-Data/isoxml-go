@@ -4,7 +4,7 @@
 "timeLogs": [
 {"name": "TLG00001",
 "columns": [
-{"dlv": 0, "ddi": 67, "designator": "Actual Working Width", "unit": "m", "scale": 0.001, "offset": 0, "decimals": 2},
+{"dlv": 0, "ddi": 67, "designator": "Spray width", "unit": "m", "scale": 0.001, "offset": 0, "decimals": 2},
 {"dlv": 1, "ddi": 1, "designator": "Setpoint Rate", "unit": "l/ha", "scale": 0.01, "offset": -100, "decimals": 1},
 {"dlv": 2, "ddi": 134, "designator": "X Offset", "unit": "m", "scale": 0.001, "offset": 0, "decimals": 2},
 {"dlv": 3, "ddi": 141, "designator": "Work State", "unit": "", "scale": 1.0, "offset": 0, "decimals": 0},
@@ -23,7 +23,7 @@
 {"days": 16951, "ms": 2000, "utc": "2026-05-30T00:00:02Z", "local": "2026-05-29T22:00:02Z", "issue": "Input data incomplete", "position": {"north": 52.5000006}, "values": []}]},
 {"name": "TLG00002",
 "columns": [
-{"dlv": 0, "ddi": 67, "designator": "Actual Working Width", "unit": "m", "scale": 0.001, "offset": 0, "decimals": 2}],
+{"dlv": 0, "ddi": 67, "designator": "Spray width", "unit": "m", "scale": 0.001, "offset": 0, "decimals": 2}],
 "records": [
 {"days": 16951, "ms": 36000000, "utc": "2026-05-30T10:00:00Z", "local": "2026-05-30T08:00:00Z", "issue": "", "position": {"north": 52.5, "east": 13.399999999999999, "up": 98765, "status": 4, "pdop": 0.90000004, "satellites": 11}, "values": [[0, 3000, 3.0]]},
 {"days": 16951, "ms": 36000200, "utc": "2026-05-30T10:00:00.200Z", "local": "2026-05-30T08:00:00.200Z", "issue": "", "position": {"north": 52.5000001, "east": 13.3999999, "up": 98765, "status": 4, "pdop": 1.0, "satellites": 11}, "values": [[0, 3001, 3.001]]},

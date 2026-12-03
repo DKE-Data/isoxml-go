@@ -11,13 +11,14 @@ import (
 )
 
 // fakeDictionary stands in for the ISO 11783-11 data dictionary, which
-// this repository must not contain. The entries are invented.
+// this repository must not contain. Names, units and resolutions are
+// invented; only the DDI numbers are real.
 var fakeDictionary = isoxml.DDILookupFunc(func(ddi uint16) (isoxml.DDIDefinition, bool) {
 	switch ddi {
 	case 0x0043:
-		return isoxml.DDIDefinition{Name: "Test width", Unit: "mm", Resolution: 1}, true
+		return isoxml.DDIDefinition{Name: "Test width", Unit: "u1", Resolution: 0.5}, true
 	case 0x0001:
-		return isoxml.DDIDefinition{Name: "Test rate", Unit: "mm³/m²", Resolution: 0.01, Kind: isoxml.DDIKindListed}, true
+		return isoxml.DDIDefinition{Name: "Test rate", Unit: "u2", Resolution: 0.25, Kind: isoxml.DDIKindListed}, true
 	}
 	return isoxml.DDIDefinition{}, false
 })
@@ -37,7 +38,7 @@ func TestParseDDI(t *testing.T) {
 func TestResolveDDI(t *testing.T) {
 	def, ok := isoxml.ResolveDDI(fakeDictionary, 0x0043)
 	require.True(t, ok)
-	assert.Equal(t, isoxml.DDIDefinition{DDI: 0x43, Name: "Test width", Unit: "mm", Resolution: 1, Kind: isoxml.DDIKindListed}, def)
+	assert.Equal(t, isoxml.DDIDefinition{DDI: 0x43, Name: "Test width", Unit: "u1", Resolution: 0.5, Kind: isoxml.DDIKindListed}, def)
 
 	_, ok = isoxml.ResolveDDI(fakeDictionary, 0x0074)
 	assert.False(t, ok)
@@ -55,14 +56,14 @@ func TestResolveDDI(t *testing.T) {
 }
 
 func TestScalingOf(t *testing.T) {
-	assert.Equal(t, isoxml.IdentityScaling, isoxml.ScalingOf(nil))
+	assert.Equal(t, isoxml.IdentityScaling(), isoxml.ScalingOf(nil))
 	assert.Equal(t, isoxml.ValueScaling{Offset: -100, Scale: 0.01, NumberOfDecimals: 1, Unit: "l/ha"},
 		isoxml.ScalingOf(&isoxml.DeviceValuePresentation{Offset: -100, Scale: 0.01, NumberOfDecimals: 1, UnitDesignator: " l/ha "}))
 	assert.Equal(t, 1.0, isoxml.ScalingOf(&isoxml.DeviceValuePresentation{}).Scale, "a missing scale counts as 1")
 
 	s := isoxml.ValueScaling{Offset: 250, Scale: 0.000277778}
 	assert.Equal(t, 0.067500054, s.Apply(-7))
-	assert.Equal(t, 5.0, isoxml.IdentityScaling.Apply(5))
+	assert.Equal(t, 5.0, isoxml.IdentityScaling().Apply(5))
 }
 
 func TestDescribeDataLogValue(t *testing.T) {
@@ -101,7 +102,7 @@ func TestDescribeDataLogValue(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, missing.DeviceElement)
 	assert.Nil(t, missing.Device)
-	assert.Equal(t, isoxml.IdentityScaling, missing.Scaling)
+	assert.Equal(t, isoxml.IdentityScaling(), missing.Scaling)
 	require.NotNil(t, missing.Definition)
 
 	unreferenced, err := td.DescribeDataLogValue(&isoxml.DataLogValue{ProcessDataDDI: "0074", DeviceElementIdRef: "DET-1"}, nil)
@@ -110,7 +111,7 @@ func TestDescribeDataLogValue(t *testing.T) {
 	assert.Nil(t, unreferenced.ProcessData)
 	assert.Nil(t, unreferenced.Property)
 	assert.Empty(t, unreferenced.Designator)
-	assert.Equal(t, isoxml.IdentityScaling, unreferenced.Scaling)
+	assert.Equal(t, isoxml.IdentityScaling(), unreferenced.Scaling)
 
 	_, err = td.DescribeDataLogValue(&isoxml.DataLogValue{ProcessDataDDI: "XYZ", DeviceElementIdRef: "DET-1"}, nil)
 	assert.ErrorIs(t, err, isoxml.ErrInvalidDDI)

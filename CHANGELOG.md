@@ -100,13 +100,18 @@ Every pull request that changes the library adds a line under
   through `Next` or the `Records` iterator, with bounded memory. Like
   IO-Tool's decoder, it resynchronises after damaged bytes and reports
   damaged records with a `TimeLogIssue` instead of failing.
+  `TimeLogTime.Time` resolves daylight saving transitions as Java does.
+  `PositionField` names the position values; `ErrInvalidTimeLogHeader`,
+  `ErrReadingTimeLog` and `ErrNotTimeLog` report failures.
 - `ISO11783TaskData.DescribeDataLogValue` resolves a time log value column
   to its device element, device process data (or device property) and
   device value presentation. `ValueScaling`, `ScalingOf` and
   `IdentityScaling` scale raw values to display values.
 - `DDILookup`, `DDILookupFunc`, `DDIDefinition` and `ResolveDDI` describe
   DDIs through a data dictionary the caller supplies; the library ships no
-  dictionary data. `ParseDDI` parses DDI attributes.
+  dictionary data. `ParseDDI` parses DDI attributes and returns
+  `ErrInvalidDDI`; `DDIProprietaryFirst`, `DDIProprietaryLast` and
+  `DDIReserved` name the DDIs that resolve without a dictionary.
 - A synthetic fixture with two damaged time logs, and golden records from
   IO-Tool's Java decoder for it and for the Kverneland time log.
 

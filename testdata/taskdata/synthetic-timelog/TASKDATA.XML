@@ -11,7 +11,7 @@
         <DET A="DET-2" B="2" C="4" D="Section 1" E="1" F="1">
             <DOR A="15"/>
         </DET>
-        <DPD A="10" B="0043" C="1" D="8" E="Actual Working Width" F="100"/>
+        <DPD A="10" B="0043" C="1" D="8" E="Spray width" F="100"/>
         <DPD A="11" B="0001" C="3" D="1" E=" Setpoint Rate " F="101"/>
         <DPT A="12" B="0086" C="-500" D="X Offset" E="100"/>
         <DPD A="13" B="008D" C="1" D="8" E="Work State"/>

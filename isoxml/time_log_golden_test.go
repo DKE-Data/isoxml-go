@@ -207,6 +207,7 @@ func compareTimeLog(t *testing.T, set *isoxml.TaskDataSet, ref *isoxml.BinaryFil
 		require.NoError(t, err)
 		got = append(got, rec)
 	}
+	require.NotEmpty(t, want.Records)
 	require.Len(t, got, len(want.Records))
 	for i := range want.Records {
 		w, rec := &want.Records[i], got[i]
@@ -220,6 +221,9 @@ func compareTimeLog(t *testing.T, set *isoxml.TaskDataSet, ref *isoxml.BinaryFil
 		assert.Equal(t, javaIssue(t, w.Issue), rec.Issue, "record %d", i)
 		assert.Equal(t, w.Position, positionOf(rec.Position), "record %d", i)
 		assert.Equal(t, goldenValues(t, w.Values), valuesOf(rec, sources), "record %d", i)
+		for _, v := range rec.Values {
+			assert.Equal(t, sources[v.Index].DDI, v.DDI, "record %d, DLV %d", i, v.Index)
+		}
 	}
 }
 

@@ -12,6 +12,10 @@ what IO-Tool's Java implementation reads from it:
   read as UTC; `local` is the time `IsoXmlTimelogReader` returns for the
   zone named in `zone`, with its scaled values.
 
+Java reads the position status, the number of satellites and the GPS UTC
+time as signed `byte` and `int`; `GoldenDump` prints them unsigned, as the
+Go decoder types them. The bits are the same.
+
 `TestTimeLog_MatchesJavaDecoder` in `isoxml/time_log_golden_test.go`
 compares the Go decoder and scaling with these files.
 

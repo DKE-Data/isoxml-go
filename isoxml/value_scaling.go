@@ -16,16 +16,19 @@ type ValueScaling struct {
 	Unit string
 }
 
-// IdentityScaling leaves raw values as they are. It applies when a value
-// has no DVP.
-var IdentityScaling = ValueScaling{Scale: 1}
+// IdentityScaling returns the scaling that leaves raw values as they are.
+// It applies when a value has no DVP.
+func IdentityScaling() ValueScaling {
+	return ValueScaling{Scale: 1}
+}
 
 // ScalingOf returns the scaling dvp describes, or IdentityScaling when dvp
 // is nil. A Scale of zero, which is what a missing C attribute unmarshals
-// to, counts as 1, as in IO-Tool.
+// to, counts as 1, as in IO-Tool. An explicit C="0" also counts as 1,
+// where IO-Tool would scale every value to 0.
 func ScalingOf(dvp *DeviceValuePresentation) ValueScaling {
 	if dvp == nil {
-		return IdentityScaling
+		return IdentityScaling()
 	}
 	scale := float64(dvp.Scale)
 	if scale == 0 {
@@ -79,7 +82,7 @@ func (td *ISO11783TaskData) DescribeDataLogValue(dlv *DataLogValue, lookup DDILo
 	if err != nil {
 		return nil, err
 	}
-	src := &DataLogValueSource{DDI: ddi, Scaling: IdentityScaling}
+	src := &DataLogValueSource{DDI: ddi, Scaling: IdentityScaling()}
 	if def, ok := ResolveDDI(lookup, ddi); ok {
 		src.Definition = &def
 	}

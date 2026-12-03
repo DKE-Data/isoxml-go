@@ -6,6 +6,7 @@ import (
 	"io"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -182,6 +183,31 @@ func TestTimeLogTime_Time(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, time.Date(2026, time.May, 29, 8, 0, 0, 500_000_000, time.UTC), got)
 
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	require.NoError(t, err)
+	at := func(year int, month time.Month, day, hour, minute int) isoxml.TimeLogTime {
+		wall := time.Date(year, month, day, hour, minute, 0, 0, time.UTC)
+		days := wall.Sub(time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)) / (24 * time.Hour)
+		ms := wall.Sub(time.Date(year, month, day, 0, 0, 0, 0, time.UTC)).Milliseconds()
+		return isoxml.TimeLogTime{Days: uint16(days), Milliseconds: int32(ms)}
+	}
+	for name, tc := range map[string]struct {
+		in   isoxml.TimeLogTime
+		want time.Time
+	}{
+		"summer":                    {at(2026, time.July, 1, 12, 0), time.Date(2026, time.July, 1, 10, 0, 0, 0, time.UTC)},
+		"winter":                    {at(2026, time.January, 1, 12, 0), time.Date(2026, time.January, 1, 11, 0, 0, 0, time.UTC)},
+		"overlap takes the earlier": {at(2026, time.October, 25, 2, 30), time.Date(2026, time.October, 25, 0, 30, 0, 0, time.UTC)},
+		"after the overlap":         {at(2026, time.October, 25, 3, 30), time.Date(2026, time.October, 25, 2, 30, 0, 0, time.UTC)},
+		"gap moves forward":         {at(2026, time.March, 29, 2, 30), time.Date(2026, time.March, 29, 1, 30, 0, 0, time.UTC)},
+		"after the gap":             {at(2026, time.March, 29, 3, 30), time.Date(2026, time.March, 29, 1, 30, 0, 0, time.UTC)},
+		"before the gap":            {at(2026, time.March, 29, 1, 30), time.Date(2026, time.March, 29, 0, 30, 0, 0, time.UTC)},
+	} {
+		got, err := tc.in.Time(berlin)
+		require.NoError(t, err, name)
+		assert.True(t, tc.want.Equal(got), "%s: want %s, got %s", name, tc.want, got)
+	}
+
 	_, err = tt.Time(nil)
 	assert.ErrorIs(t, err, isoxml.ErrNoTimezone)
 }
@@ -258,6 +284,8 @@ func (s *syntheticTimeLog) Read(p []byte) (int, error) {
 func TestTimeLogDecoder_BoundedHeap(t *testing.T) {
 	const records = 1_200_000 // 41 bytes each: about 49 MB
 	const maxHeapGrowth = 8 << 20
+	// Measure the heap with the default collector setting, whatever GOGC says.
+	defer debug.SetGCPercent(debug.SetGCPercent(100))
 	src := &syntheticTimeLog{remaining: records}
 	dec := isoxml.NewTimeLogDecoder(mustHeader(t, fullHeader), src)
 

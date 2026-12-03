@@ -24,13 +24,39 @@ type TimeLogTime struct {
 
 // Time returns the time in loc. A nil loc returns ErrNoTimezone, because
 // the binary file carries no zone and the library does not guess one.
-// Times inside a daylight saving gap or overlap resolve as time.Date
-// resolves them.
+//
+// Daylight saving transitions resolve as Java's LocalDateTime.atZone does,
+// so the times equal IO-Tool's: a wall clock time that occurs twice takes
+// the earlier instant, and one that falls into a gap moves forward by the
+// length of the gap.
 func (t TimeLogTime) Time(loc *time.Location) (time.Time, error) {
 	if loc == nil {
 		return time.Time{}, fmt.Errorf("%w: time log record", ErrNoTimezone)
 	}
-	return time.Date(1980, time.January, 1+int(t.Days), 0, 0, 0, int(t.Milliseconds)*int(time.Millisecond), loc), nil
+	// The wall clock time, written as if it were UTC.
+	wall := time.Date(1980, time.January, 1+int(t.Days), 0, 0, 0, int(t.Milliseconds)*int(time.Millisecond), time.UTC)
+	return resolveWallClock(wall, loc), nil
+}
+
+// resolveWallClock returns the instant at which the clocks in loc show
+// wall, a wall clock time written as UTC. It assumes that loc changes its
+// offset at most once within a day of wall.
+func resolveWallClock(wall time.Time, loc *time.Location) time.Time {
+	const day = 24 * time.Hour
+	_, before := wall.Add(-day).In(loc).Zone()
+	_, after := wall.Add(day).In(loc).Zone()
+	var valid []time.Time
+	for _, offset := range []int{before, after} {
+		at := wall.Add(-time.Duration(offset) * time.Second)
+		if _, o := at.In(loc).Zone(); o == offset && !slices.ContainsFunc(valid, at.Equal) {
+			valid = append(valid, at)
+		}
+	}
+	if len(valid) == 0 {
+		// In a gap: wall + (after - before) at the later offset.
+		return wall.Add(-time.Duration(before) * time.Second).In(loc)
+	}
+	return slices.MinFunc(valid, time.Time.Compare).In(loc)
 }
 
 // TimeLogIssue names something wrong with a record. The decoder keeps
@@ -103,7 +129,10 @@ func (r *TimeLogRecord) Value(index int) (int32, bool) {
 // uint8 DLV index and an int32 value, all little-endian.
 //
 // The decoder matches IO-Tool's Java decoder record for record, including
-// damaged files: after the first record, a record's time is accepted only
+// damaged files, with three differences: it accepts a header without a PTN,
+// it decodes a file without any complete record instead of rejecting it,
+// and it rejects a header with an invalid DDI or fixed position value
+// instead of reading it as zero. After the first record, a record's time is accepted only
 // if its day is the previous record's day or up to three days later, and,
 // on the same day, it is at most an hour earlier. Otherwise the decoder
 // skips one byte at a time until such a time follows, and reports

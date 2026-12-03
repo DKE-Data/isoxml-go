@@ -45,11 +45,11 @@ const (
 type DDIDefinition struct {
 	DDI  uint16
 	Name string
-	// Unit is the dictionary's unit symbol, for example "mm³/m²"; empty for
-	// dimensionless or unknown units.
+	// Unit is the dictionary's unit symbol; empty for dimensionless or
+	// unknown units.
 	Unit string
-	// Resolution is the value of one raw unit in Unit, for example 0.01.
-	// Zero means the dictionary states none.
+	// Resolution is the value of one raw unit in Unit. Zero means the
+	// dictionary states none.
 	Resolution float64
 	Kind       DDIKind
 }
