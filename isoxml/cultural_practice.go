@@ -8,4 +8,7 @@ type CulturalPractice struct {
 	CulturalPracticeId          string                         `xml:"A,attr"`
 	CulturalPracticeDesignator  string                         `xml:"B,attr"`
 	OperationTechniqueReference []*OperationTechniqueReference `xml:"OTR,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

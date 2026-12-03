@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"reflect"
 )
 
 // PointFields is a set of Point attributes. A Point that names a binary
@@ -48,8 +49,7 @@ var ErrInvalidBinaryPoints = errors.New("invalid binary point file")
 // Filename, it also records the attributes with an empty value in
 // BinaryFields.
 func (p *Point) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	type plain Point
-	if err := d.DecodeElement((*plain)(p), &start); err != nil {
+	if err := decodeElement(d, &start, p, &p.node); err != nil {
 		return err
 	}
 	p.BinaryFields = 0
@@ -73,61 +73,22 @@ func (p *Point) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 // BinaryFields are written with an empty value, as ISO 11783-10 requires,
 // instead of the zero values the struct holds for them.
 func (p *Point) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
-	type plain Point
-	if p.Filename == "" || p.BinaryFields == 0 {
-		return e.EncodeElement((*plain)(p), start)
-	}
-	attrs, err := p.binaryPointAttrs()
-	if err != nil {
-		return err
-	}
-	start.Attr = attrs
-	if err := e.EncodeToken(start); err != nil {
-		return err
-	}
-	return e.EncodeToken(start.End())
-}
-
-func (p *Point) binaryPointAttrs() ([]xml.Attr, error) {
-	north, err := p.PointNorth.MarshalText()
-	if err != nil {
-		return nil, err
-	}
-	east, err := p.PointEast.MarshalText()
-	if err != nil {
-		return nil, err
-	}
-	horizontal, err := p.PointHorizontalAccuracy.MarshalText()
-	if err != nil {
-		return nil, err
-	}
-	vertical, err := p.PointVerticalAccuracy.MarshalText()
-	if err != nil {
-		return nil, err
-	}
-	var attrs []xml.Attr
-	// add writes an attribute; omitted attributes are left out unless the
-	// binary file holds them.
-	add := func(name, value string, field PointFields, omitted bool) {
-		switch {
-		case field != 0 && p.BinaryFields&field != 0:
-			attrs = append(attrs, xml.Attr{Name: xml.Name{Local: name}})
-		case !omitted:
-			attrs = append(attrs, xml.Attr{Name: xml.Name{Local: name}, Value: value})
+	var blank func(string) bool
+	if p.Filename != "" && p.BinaryFields != 0 {
+		blank = func(attr string) bool {
+			for _, f := range pointFieldOrder {
+				if f.attr == attr {
+					return p.BinaryFields&f.field != 0
+				}
+			}
+			return false
 		}
 	}
-	add("A", string(p.PointType), PointFieldType, false)
-	add("B", p.PointDesignator, 0, p.PointDesignator == "")
-	add("C", string(north), PointFieldNorth, false)
-	add("D", string(east), PointFieldEast, false)
-	add("E", fmt.Sprint(p.PointUp), PointFieldUp, p.PointUp == 0)
-	add("F", fmt.Sprint(p.PointColour), PointFieldColour, p.PointColour == 0)
-	add("G", p.PointId, 0, p.PointId == "")
-	add("H", string(horizontal), PointFieldHorizontalAccuracy, p.PointHorizontalAccuracy == 0)
-	add("I", string(vertical), PointFieldVerticalAccuracy, p.PointVerticalAccuracy == 0)
-	add("J", p.Filename, 0, false)
-	add("K", fmt.Sprint(p.Filelength), 0, p.Filelength == 0)
-	return attrs, nil
+	attrs, err := elementAttrs(reflect.ValueOf(p).Elem(), &p.node, blank)
+	if err != nil {
+		return err
+	}
+	return encodeElement(e, start, p, &p.node, attrs)
 }
 
 // DecodeBinaryPoints decodes the binary point file that p names, read from

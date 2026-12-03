@@ -18,6 +18,9 @@ type Position struct {
 	NumberOfSatellites uint8          `xml:"G,attr,omitempty"`
 	GpsUtcTime         uint64         `xml:"H,attr,omitempty"`
 	GpsUtcDate         uint16         `xml:"I,attr,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // PositionStatus is the NMEA 2000 MethodGNSS code (0–15) reported with a

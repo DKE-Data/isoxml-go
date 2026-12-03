@@ -11,6 +11,9 @@ type DeviceAllocation struct {
 	ClientNAMEMask  string           `xml:"B,attr,omitempty"`
 	DeviceIdRef     string           `xml:"C,attr,omitempty"`
 	AllocationStamp *AllocationStamp `xml:"ASP,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // ClientNAMEValueParsed decodes the ClientNAMEValue hex string into a NAME.

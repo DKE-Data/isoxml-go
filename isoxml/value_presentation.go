@@ -7,4 +7,7 @@ type ValuePresentation struct {
 	NumberOfDecimals    uint8   `xml:"D,attr"`
 	UnitDesignator      string  `xml:"E,attr,omitempty"`
 	ColourLegendIdRef   string  `xml:"F,attr,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

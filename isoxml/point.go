@@ -21,6 +21,9 @@ type Point struct {
 	// XML; unmarshalling records them here and marshalling writes them
 	// empty again. The struct fields of these attributes are zero.
 	BinaryFields PointFields `xml:"-"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // PointType classifies the meaning of a Point. ISO 11783-10:2015 §D.38.

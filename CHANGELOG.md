@@ -114,6 +114,65 @@ Every pull request that changes the library adds a line under
   `DDIReserved` name the DDIs that resolve without a dictionary.
 - A synthetic fixture with two damaged time logs, and golden records from
   IO-Tool's Java decoder for it and for the Kverneland time log.
+- Writing transfer sets. `SetWriter` (`NewZipSetWriter`, `NewDirSetWriter`)
+  writes TASKDATA.XML (`WriteTaskData`), LINKLIST.XML (`WriteLinkList`),
+  time logs (`CreateTimeLog`), grids (`WriteGrid`) and any other file
+  (`Create`) into a zip or a directory. `TaskDataSet.Write`, `WriteZip` and
+  `WriteDir` write a set that was read: TASKDATA.XML with the external
+  files merged in, LINKLIST.XML, and the time log, grid, binary point and
+  attached files copied unchanged. `ErrWritingFile`, `ErrInvalidFileName`
+  and `ErrFileOpen` report failures.
+- `MarshalTimeLogHeader` writes a TLG header and `NewTimeLogEncoder` writes
+  binary time log records (`TimeLogEncoder`), the inverse of
+  `ParseTimeLogHeader` and `TimeLogDecoder`. `TimeLogTimeOf` converts a
+  `time.Time` to a record time, and `TruncateTimeLogDegrees` cuts a
+  coordinate as IO-Tool's Java writer stores it (the encoder rounds).
+  `ErrInvalidTimeLogRecord` and
+  `ErrTimeOutOfRange` report failures.
+- `Grid.NewCells`, `GridCells.SetTreatmentZone`, `GridCells.SetValues` and
+  `GridCells.WriteTo` build and write grid files of types 1 and 2.
+- `IDAllocator` (`NewIDAllocator`) allocates object IDs in the ISO 11783-10
+  format, positive for a farm management system and negative for a task
+  controller, and binary file names such as `TLG00001`, unique within a
+  set: `Next`, `NextFilename`, `Reserve`, `ReserveFilename`, `ReserveAll`
+  and `AssignIDs`, which fills every missing required ID and time log and
+  grid file name in document order. A set built from scratch is numbered
+  as IO-Tool's Java writer numbers it. `ParseID` splits an ID;
+  `Device.NextObjectID` allocates object IDs inside a device description.
+  `ErrInvalidID` and `ErrNoFreeID` report failures.
+- `CanonicalXML` returns a canonical form of an ISO 11783-10 XML file for
+  comparing files by content: charset, formatting, attribute order, the
+  order of elements with different names and the notation of numbers do
+  not count.
+- Tests write every fixture again and compare it with the original, and
+  compare the writer with IO-Tool's Java EFDI to ISOXML output on a new
+  synthetic fixture, `synthetic-efdi-to-isoxml`, made by the harness in
+  `testdata/golden/isoxml-writer/`.
+
+### Changed
+
+- **Breaking:** every element type of the model now has `UnmarshalXML` and
+  `MarshalXML` methods and an unexported field, so that reading and writing
+  a file keeps what the struct fields cannot hold. Attributes and child
+  elements the model does not know (such as a manufacturer's `P094_` or
+  `P231_` ones) and namespace declarations are written back, and an
+  attribute is written exactly when the file had it: an optional attribute
+  with the value 0 (`TSK H="0"`) is no longer dropped, one present but empty
+  (`TSK H=""`) is written empty, and an absent one (`PGP C`) is no longer
+  written empty. Elements built in code are written by their struct tags,
+  as before; a parsed element writes a value set in code, but an explicit
+  zero that is set back to zero stays. No exported name or signature
+  changed. Migration:
+  - `MarshalTaskData` output for a parsed file now carries this content;
+    filter unknown content yourself if you relied on it being dropped.
+  - A parsed element with such content is no longer `==` or
+    `reflect.DeepEqual` to the same element built in code. Compare the
+    exported fields, or compare `CanonicalXML` output; `go-cmp` needs
+    `cmpopts.IgnoreUnexported` for the model's types.
+  - A type of yours that embeds a model type promotes its `MarshalXML` and
+    `UnmarshalXML`; give your type its own methods or stop embedding.
+  - Struct literals without field names do not compile any more; name the
+    fields.
 
 ### Fixed
 

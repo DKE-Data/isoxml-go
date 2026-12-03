@@ -10,4 +10,7 @@ type CropType struct {
 	// Optional; introduced in ISO 11783-10 version 4.
 	ProductGroupIdRef string         `xml:"C,attr,omitempty"`
 	CropVariety       []*CropVariety `xml:"CVT,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

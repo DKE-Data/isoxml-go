@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<ISO11783_TaskData DataTransferOrigin="1" ManagementSoftwareManufacturer="isoxml-go test data" ManagementSoftwareVersion="1.0" TaskControllerManufacturer="isoxml-go test data" TaskControllerVersion="2.0" VersionMajor="4" VersionMinor="2" lang="en">
+  <DVC A="DVC1" B="Test sprayer" C="1.2.3" D="A00086000DF95589" E="SN-0001" F="31303030303030" G="FF000000406564">
+    <DVP A="1" B="0" C="0.01" D="2" E="l/ha"/>
+    <DVP A="2" B="-100" C="1" D="0" E="mm"/>
+    <DVP A="3" B="0" C="0.10000000149011612" D="1" E="u1"/>
+    <DPD A="4" B="0001" C="1" D="8" E="Rate" F="1"/>
+    <DPD A="5" B="0043" C="0" D="1" E="Width" F="2"/>
+    <DPD A="6" B="00A1" C="0" D="8" E="Section state"/>
+    <DPD A="7" B="E001" C="0" D="16" F="3"/>
+    <DPT A="8" B="0086" C="1500" D="Offset x" E="2"/>
+    <DPT A="9" B="0087" C="-250"/>
+    <DET A="DET1" B="10" C="1" D="Sprayer" E="0" F="0">
+      <DOR A="8"/>
+      <DOR A="9"/>
+      <DOR A="7"/>
+    </DET>
+    <DET A="DET2" B="11" C="2" D="Boom" E="1" F="10">
+      <DOR A="4"/>
+      <DOR A="5"/>
+    </DET>
+    <DET A="DET3" B="12" C="4" D="Section 1" E="2" F="11">
+      <DOR A="6"/>
+    </DET>
+    <DET A="DET4" B="13" C="4" D="Section 2" E="3" F="11">
+      <DOR A="6"/>
+    </DET>
+  </DVC>
+  <DVC A="DVC2" B="Test tractor" D="A00084000DF95500" F="32303030303030" G="FF000000406564">
+    <DVP A="1" B="0" C="0.001" D="3" E="km/h"/>
+    <DPD A="2" B="0397" C="0" D="1" E="Speed" F="1"/>
+    <DET A="DET5" B="3" C="1" D="Tractor" E="0" F="0">
+      <DOR A="2"/>
+    </DET>
+  </DVC>
+  <TSK A="TSK1" B="Test sprayer_Test tractor_2026-06-01" G="3">
+    <TLG A="TLG00001" B="120" C="1"/>
+  </TSK>
+  <TSK A="TSK2" B="Test sprayer_Test tractor_2026-06-02" G="3">
+    <TLG A="TLG00002" B="72" C="1"/>
+  </TSK>
+</ISO11783_TaskData>

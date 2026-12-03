@@ -12,4 +12,7 @@ type DeviceProperty struct {
 	DevicePropertyValue             int64  `xml:"C,attr"`
 	DevicePropertyDesignator        string `xml:"D,attr,omitempty"`
 	DeviceValuePresentationObjectId uint16 `xml:"E,attr,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

@@ -9,6 +9,9 @@ type TimeLog struct {
 	Filename    string      `xml:"A,attr"`
 	Filelength  uint64      `xml:"B,attr,omitempty"`
 	TimeLogType TimeLogType `xml:"C,attr"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // TimeLogType selects the binary timelog file format. ISO 11783-10:2015 §D.49.

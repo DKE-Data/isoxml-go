@@ -26,6 +26,9 @@ type ExternalFileContents struct {
 	Task                       []*Task                       `xml:"TSK,omitempty"`
 	ValuePresentation          []*ValuePresentation          `xml:"VPN,omitempty"`
 	Worker                     []*Worker                     `xml:"WKR,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // mergeInto appends every element of c to the matching list of td, after

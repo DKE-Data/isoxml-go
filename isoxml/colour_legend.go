@@ -7,4 +7,7 @@ type ColourLegend struct {
 	ColourLegendId string         `xml:"A,attr"`
 	DefaultColour  uint8          `xml:"B,attr,omitempty"`
 	ColourRange    []*ColourRange `xml:"CRG"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

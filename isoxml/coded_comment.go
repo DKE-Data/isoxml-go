@@ -9,6 +9,9 @@ type CodedComment struct {
 	CodedCommentScope      CodedCommentScope        `xml:"C,attr"`
 	CodedCommentGroupIdRef string                   `xml:"D,attr,omitempty"`
 	CodedCommentListValue  []*CodedCommentListValue `xml:"CCL,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // CodedCommentScope selects how a CodedComment applies. ISO 11783-10:2015 §D.5.

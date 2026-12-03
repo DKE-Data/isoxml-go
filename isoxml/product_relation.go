@@ -14,4 +14,7 @@ package isoxml
 type ProductRelation struct {
 	ProductIdRef  string `xml:"A,attr"`
 	QuantityValue int64  `xml:"B,attr"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

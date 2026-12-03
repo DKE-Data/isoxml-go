@@ -14,4 +14,7 @@ type Customer struct {
 	CustomerMobile     string `xml:"K,attr,omitempty"`
 	CustomerFax        string `xml:"L,attr,omitempty"`
 	CustomerEMail      string `xml:"M,attr,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

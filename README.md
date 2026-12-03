@@ -141,6 +141,65 @@ licensed by ISO. Implement `DDILookup` over the copy you are licensed to use
 and pass it to `DescribeDataLogValue` or `ResolveDDI`. The proprietary range
 and the reserved DDI resolve without it.
 
+## Writing a transfer set
+
+`TaskDataSet.WriteZip` and `WriteDir` write a set that was read:
+TASKDATA.XML (with the external files merged in) and LINKLIST.XML from the
+model, and the time log, grid, binary point and attached files copied
+unchanged. Reading and writing keeps what the model does not know, such as
+proprietary `P`-prefixed attributes and elements, and writes an attribute
+exactly when the file had it, so the written XML has the same
+`CanonicalXML` form as the file read. Coordinates with more than the nine
+fraction digits ISO 11783-10 allows are rounded to nine.
+
+To build a set, allocate object IDs and file names with an `IDAllocator`
+and write the files with a `SetWriter`:
+
+```go
+ids := isoxml.NewIDAllocator(td.DataTransferOriginAttr) // negative IDs for a task controller's set
+ids.ReserveAll(td)                                      // when td already holds elements
+detID, err := ids.Next("DET")                           // "DET1", for elements other elements refer to
+// ... build the model; then fill the remaining IDs and file names:
+if err := ids.AssignIDs(td); err != nil {
+	return err
+}
+w := isoxml.NewZipSetWriter(out)
+enc, err := w.CreateTimeLog(tlg, header) // writes TLG00001.XML, records go to TLG00001.BIN
+if err != nil {
+	return err
+}
+for _, rec := range records {
+	if err := enc.Encode(rec); err != nil {
+		return err
+	}
+}
+if err := enc.Close(); err != nil {
+	return err
+}
+tlg.Filelength = uint64(enc.Written())
+cells, err := grid.NewCells(task) // or the GridCells that ReadGrid returned
+if err != nil {
+	return err
+}
+if err := cells.SetValues(0, 0, 1500); err != nil { // a type 2 grid; SetTreatmentZone for type 1
+	return err
+}
+if err := w.WriteGrid(cells); err != nil {
+	return err
+}
+if err := w.WriteTaskData(td); err != nil {
+	return err
+}
+return w.Close()
+```
+
+The encoder rounds coordinates to 10⁻⁷ degrees, so decoded records are
+written back unchanged; pass coordinates through `TruncateTimeLogDegrees`
+to store them as IO-Tool's Java writer does. The files go next to each other
+at the root of the zip or directory, as IO-Tool's Java writer puts them. `AssignIDs` numbers a set built from
+scratch as IO-Tool's Java writer does; the tests compare the writer with the
+Java output.
+
 ## Library Design
 
 The library provides a set of Go structs that mirror the structure of ISOXML taskdata files directly, with struct tags for XML marshaling/unmarshaling. 

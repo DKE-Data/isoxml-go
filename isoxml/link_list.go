@@ -24,6 +24,9 @@ type ISO11783LinkList struct {
 	FileVersionAttr                    string             `xml:"FileVersion,attr,omitempty"`
 	DataTransferOriginAttr             DataTransferOrigin `xml:"DataTransferOrigin,attr"`
 	LinkGroup                          []*LinkGroup       `xml:"LGP,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // LinkGroup (LGP) groups links of one kind, for example all UUIDs, or all
@@ -35,6 +38,9 @@ type LinkGroup struct {
 	LinkGroupNamespace  string        `xml:"D,attr,omitempty"`
 	LinkGroupDesignator string        `xml:"E,attr,omitempty"`
 	Link                []*Link       `xml:"LNK,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // LinkGroupType says what the LinkValues of a LinkGroup are.
@@ -53,6 +59,9 @@ type Link struct {
 	ObjectIdRef    string `xml:"A,attr"`
 	LinkValue      string `xml:"B,attr"`
 	LinkDesignator string `xml:"C,attr,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // LinksFor returns every link of the object with the given ID, in document

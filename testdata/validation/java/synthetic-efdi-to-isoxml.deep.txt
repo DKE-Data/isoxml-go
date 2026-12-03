@@ -1,0 +1,6 @@
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).DVC(DVC1).DET(DET1).parentObjectId(oidref): Couldn't find object reference '0'
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).DVC(DVC2).DET(DET5).parentObjectId(oidref): Couldn't find object reference '0'
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).DVC(DVC1).DET(DET1).parentObjectId(oidref): Attribute value out of range
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).DVC(DVC2).DET(DET5).parentObjectId(oidref): Attribute value out of range
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK1).taskDesignator(string): Attribute value is too long
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).TSK(TSK2).taskDesignator(string): Attribute value is too long

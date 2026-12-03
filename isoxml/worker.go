@@ -14,4 +14,7 @@ type Worker struct {
 	WorkerMobile        string `xml:"K,attr,omitempty"`
 	WorkerLicenseNumber string `xml:"L,attr,omitempty"`
 	WorkerEmail         string `xml:"M,attr,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

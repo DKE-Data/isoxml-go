@@ -6,4 +6,7 @@ package isoxml
 type CodedCommentListValue struct {
 	CodedCommentListValueId         string `xml:"A,attr"`
 	CodedCommentListValueDesignator string `xml:"B,attr"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }

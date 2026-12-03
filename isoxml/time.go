@@ -13,6 +13,9 @@ type Time struct {
 	Type         TimeType        `xml:"D,attr"`
 	Position     []*Position     `xml:"PTN,omitempty"`
 	DataLogValue []*DataLogValue `xml:"DLV,omitempty"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
 
 // TimeType classifies a Time entry. ISO 11783-10:2015 §D.48.

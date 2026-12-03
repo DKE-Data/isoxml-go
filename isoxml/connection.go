@@ -8,4 +8,7 @@ type Connection struct {
 	DeviceElementIdRef0 string `xml:"B,attr"`
 	DeviceIdRef1        string `xml:"C,attr"`
 	DeviceElementIdRef1 string `xml:"D,attr"`
+
+	// node keeps what the fields cannot hold; see elementNode.
+	node elementNode
 }
