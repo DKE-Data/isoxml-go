@@ -3,6 +3,7 @@ package efdi
 import (
 	"cmp"
 	"encoding/hex"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,9 @@ import (
 // ErrInvalidReference means that a time log refers to a device element
 // that the set does not have.
 var ErrInvalidReference = errors.New("efdi: invalid reference")
+
+// ErrDuplicateTimeLog means that two time logs have the same name.
+var ErrDuplicateTimeLog = errors.New("efdi: duplicate time log")
 
 // Number bases of ISOXML attributes: DDIs are hexadecimal.
 const (
@@ -46,16 +50,24 @@ const ddiPGN = 0xDFFE
 //
 // Like IO-Tool, a time log ends before the first record that cannot be
 // converted: a truncated last record that misses its time or a position
-// value, or a record with a value while a DLV of the header refers to a
-// device element the set lacks. With exactly one time log, such a DLV
-// fails the conversion, because the device description needs it.
+// value IO-Tool reads (it reads the GPS UTC time and date only when the
+// header has both), a record with a value while a DLV of the header refers
+// to a device element the set lacks, and a record with a value of a
+// parameter group DLV (DDI DFFE) that lacks its PGN, start bit or stop bit.
+// With exactly one time log, a DLV that refers to a missing device element
+// fails the conversion, because the device description needs it. Two time
+// logs with the same file name fail it too, as IO-Tool cannot write both.
 //
-// Two differences, where IO-Tool's reader mistakes the type of a header
-// value and therefore ends every time log before its first record: Go
-// converts the records of a header that fixes the position status, PDOP,
-// HDOP or number of satellites, and of one that has both GPS UTC time and
-// date. IO-Tool orders the devices of a single time log by a random key;
-// Go keeps their order in TASKDATA.XML.
+// One difference: where a header fixes the position status, PDOP, HDOP or
+// number of satellites, IO-Tool's reader mistakes the type of the value
+// and ends the time log before its first record; Go converts the records.
+// IO-Tool orders the devices of a single time log by a random key; Go
+// keeps their order in TASKDATA.XML.
+//
+// The result holds every record in memory, about 25 times the size of the
+// binary files; limit the size of untrusted uploads before converting.
+// The values of one column share one UID message: clone it before
+// changing it.
 //
 // Like IO-Tool, the device description leaves the property of every
 // device process data (DPD C) unset: IO-Tool's reader asks for it with the
@@ -75,6 +87,14 @@ func FromTaskDataSet(set *isoxml.TaskDataSet, loc *time.Location) (*TimeLogSet, 
 	logs, err := convertTimeLogs(set, dets, loc)
 	if err != nil {
 		return nil, err
+	}
+
+	seen := map[string]bool{}
+	for _, l := range logs {
+		if seen[l.file.Name] {
+			return nil, fmt.Errorf("%w: %s", ErrDuplicateTimeLog, l.file.Name)
+		}
+		seen[l.file.Name] = true
 	}
 
 	devices := td.Device
@@ -158,26 +178,7 @@ func convertTimeLog(
 ) (*convertedTimeLog, error) {
 	h := dec.Header()
 	l := &convertedTimeLog{file: &TimeLogFile{Name: name + ".bin", TimeLog: &TimeLog{Filename: name}}}
-	columns := make([]timeLogColumn, len(h.DataLogValues))
-	for i, dlv := range h.DataLogValues {
-		ref, ok := dets[dlv.DeviceElementIdRef]
-		if !ok {
-			if l.refErr == nil {
-				l.refErr = fmt.Errorf("%w: DLV %d refers to device element %q", ErrInvalidReference, i, dlv.DeviceElementIdRef)
-			}
-			continue
-		}
-		uid, err := toUID(ref.det.DeviceElementId)
-		columns[i] = timeLogColumn{ddi: h.DDIs[i], det: uid, err: err}
-		if h.DDIs[i] == ddiPGN {
-			columns[i].pgn = dlv.DataLogPGN
-			columns[i].pgnStartBit = uint32(dlv.DataLogPGNStartBit)
-			columns[i].pgnStopBit = uint32(dlv.DataLogPGNStopBit)
-		}
-		if !slices.Contains(l.devices, ref.dvc) {
-			l.devices = append(l.devices, ref.dvc)
-		}
-	}
+	columns := l.resolveColumns(h, dets)
 
 	// After the last convertible record, the rest is read only to find a
 	// record with a time, which Java requires.
@@ -206,10 +207,71 @@ func convertTimeLog(
 	return l, nil
 }
 
+const gpsUTC = isoxml.PositionFieldGPSUTCTime | isoxml.PositionFieldGPSUTCDate
+
+// hasPGNAttrs reports whether a DLV has a value in each of D, E and F, which
+// IO-Tool parses for a parameter group DLV. The model reads an absent or
+// empty attribute as 0 but writes it back as read, so marshalling tells.
+func hasPGNAttrs(dlv *isoxml.DataLogValue) bool {
+	b, err := xml.Marshal(dlv)
+	if err != nil {
+		return false
+	}
+	var start struct {
+		Attrs []xml.Attr `xml:",any,attr"`
+	}
+	if err := xml.Unmarshal(b, &start); err != nil {
+		return false
+	}
+	found := 0
+	for _, a := range start.Attrs {
+		switch a.Name.Local {
+		case "D", "E", "F":
+			if a.Value != "" {
+				found++
+			}
+		}
+	}
+	return found == len("DEF")
+}
+
+// resolveColumns resolves the DLVs of the header to columns, and records
+// the devices they refer to and whether one refers to a missing element.
+func (l *convertedTimeLog) resolveColumns(h *isoxml.TimeLogHeader, dets map[string]deviceElementRef) []timeLogColumn {
+	columns := make([]timeLogColumn, len(h.DataLogValues))
+	for i, dlv := range h.DataLogValues {
+		ref, ok := dets[dlv.DeviceElementIdRef]
+		if !ok {
+			if l.refErr == nil {
+				l.refErr = fmt.Errorf("%w: DLV %d refers to device element %q", ErrInvalidReference, i, dlv.DeviceElementIdRef)
+			}
+			continue
+		}
+		uid, err := toUID(ref.det.DeviceElementId)
+		columns[i] = timeLogColumn{ddi: h.DDIs[i], det: uid, err: err}
+		if h.DDIs[i] == ddiPGN {
+			if err == nil && !hasPGNAttrs(dlv) {
+				columns[i].err = fmt.Errorf("%w: DLV %d has no PGN, start bit or stop bit", ErrInvalidTimeLog, i)
+			}
+			columns[i].pgn = dlv.DataLogPGN
+			columns[i].pgnStartBit = uint32(dlv.DataLogPGNStartBit)
+			columns[i].pgnStopBit = uint32(dlv.DataLogPGNStopBit)
+		}
+		if !slices.Contains(l.devices, ref.dvc) {
+			l.devices = append(l.devices, ref.dvc)
+		}
+	}
+	return columns
+}
+
 // convertible reports whether IO-Tool converts the record, or ends the
 // time log before it.
 func convertible(rec *isoxml.TimeLogRecord, h *isoxml.TimeLogHeader, columns []timeLogColumn, refErr error) bool {
-	if rec.Issue == isoxml.TimeLogIssueTruncated && (!rec.HasTime || h.Logged&^rec.Position.Fields != 0) {
+	needed := h.Logged
+	if !needed.Has(gpsUTC) {
+		needed &^= gpsUTC // Java reads them only together
+	}
+	if rec.Issue == isoxml.TimeLogIssueTruncated && (!rec.HasTime || needed&^rec.Position.Fields != 0) {
 		return false
 	}
 	for _, v := range rec.Values {

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	_ "time/tzdata" // the cases name time zones; do not depend on the system's data
 
 	gocmp "github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"

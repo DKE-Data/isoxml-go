@@ -159,9 +159,11 @@ Every pull request that changes the library adds a line under
   (with `WithMaxBytes` for untrusted uploads) and `TimeLogSet.WriteZip`
   read and write EFDI zips. `ErrInvalidReference`, `ErrInvalidTimeLog`,
   `ErrInvalidDeviceDescription`, `ErrNoDeviceDescription`, `ErrNoTimeLog`,
-  `ErrTimeLogNotFound` and `ErrSetTooLarge` report failures. The doc
-  comments list where the output reproduces Java's oddities and the two
-  cases where it does not. Golden tests compare every case of
+  `ErrTimeLogNotFound`, `ErrDuplicateTimeLog` and `ErrSetTooLarge` report
+  failures. The doc comments list where the output reproduces Java's
+  oddities, where it differs (fixed position values in a time log header,
+  the device order of a single time log), and where it fails because Java
+  writes a broken set. Golden tests compare every case of
   `efdi/testdata/convert/cases.json` with the output of IO-Tool's Java code.
 - **efdi:** The module now requires the root module,
   `github.com/DKE-Data/isoxml-go`, at a pseudo-version of `main`; the

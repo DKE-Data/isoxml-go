@@ -33,6 +33,13 @@ const unitTaskData = `<ISO11783_TaskData VersionMajor="4" VersionMinor="3"
 // the value 7 in the first column.
 func unitSet(t *testing.T, headers ...string) *isoxml.TaskDataSet {
 	t.Helper()
+	set, err := isoxml.ReadTaskDataSet(unitFS(t, headers...))
+	require.NoError(t, err)
+	return set
+}
+
+func unitFS(t *testing.T, headers ...string) fstest.MapFS {
+	t.Helper()
 	fsys := fstest.MapFS{}
 	tlgs := ""
 	for i, h := range headers {
@@ -59,9 +66,7 @@ func unitSet(t *testing.T, headers ...string) *isoxml.TaskDataSet {
 		fsys[name+".BIN"] = &fstest.MapFile{Data: bin.Bytes()}
 	}
 	fsys["TASKDATA.XML"] = &fstest.MapFile{Data: []byte(unitTaskDataWith(tlgs))}
-	set, err := isoxml.ReadTaskDataSet(fsys)
-	require.NoError(t, err)
-	return set
+	return fsys
 }
 
 // unitTaskDataWith returns unitTaskData with the given TLG elements.
@@ -92,9 +97,9 @@ func TestFromTaskDataSet_OneTimeLogDescribesItsDevices(t *testing.T) {
 }
 
 // IO-Tool's reader reads a fixed position status, PDOP or number of
-// satellites, and the GPS UTC time and date, with the wrong type and ends
-// the time log before its first record; Go converts them.
-func TestFromTaskDataSet_ConvertsWhatJavaMisreads(t *testing.T) {
+// satellites with the wrong type and ends the time log before its first
+// record; Go converts them. The GPS UTC time and date convert in both.
+func TestFromTaskDataSet_ConvertsFixedPositionValues(t *testing.T) {
 	set := unitSet(t, `<TIM A="" D="4"><PTN A="" B="" D="3" E="2.5" G="9" H="" I=""/><DLV A="0001" B="" C="DET1"/></TIM>`)
 	got, err := efdi.FromTaskDataSet(set, time.UTC)
 	require.NoError(t, err)
@@ -315,3 +320,115 @@ func TestWriteISOXML_RejectsWhatJavaCannotWrite(t *testing.T) {
 }
 
 func zero() float64 { return 0 }
+
+func TestFromTaskDataSet_ParameterGroupNeedsItsAttributes(t *testing.T) {
+	const withoutBits = `<TIM A="" D="4"><PTN A="" B=""/><DLV A="DFFE" B="" C="DET1" D="61184"/></TIM>`
+	got, err := efdi.FromTaskDataSet(unitSet(t, withoutBits), time.UTC)
+	require.NoError(t, err)
+	assert.Empty(t, got.TimeLogs[0].TimeLog.GetTime(), "Java cannot parse the missing start and stop bits")
+
+	const complete = `<TIM A="" D="4"><PTN A="" B=""/><DLV A="DFFE" B="" C="DET1" D="61184" E="0" F="7"/></TIM>`
+	got, err = efdi.FromTaskDataSet(unitSet(t, complete), time.UTC)
+	require.NoError(t, err)
+	times := got.TimeLogs[0].TimeLog.GetTime()
+	require.Len(t, times, 3)
+	v := times[0].GetDataLogValue()[0]
+	assert.Equal(t, uint64(61184), v.GetDataLogPgn())
+	assert.Equal(t, uint32(0), v.GetDataLogPgnStartBit())
+	assert.Equal(t, uint32(7), v.GetDataLogPgnStopBit())
+}
+
+// Java reads the GPS UTC time and date only when the header has both, so
+// a last record cut off inside the time alone still converts.
+func TestFromTaskDataSet_TruncatedRecord(t *testing.T) {
+	convert := func(header string, cut int) int {
+		fsys := unitFS(t, header)
+		bin := fsys["TLG00001.BIN"].Data
+		fsys["TLG00001.BIN"] = &fstest.MapFile{Data: bin[:len(bin)-cut]}
+		set, err := isoxml.ReadTaskDataSet(fsys)
+		require.NoError(t, err)
+		got, err := efdi.FromTaskDataSet(set, time.UTC)
+		require.NoError(t, err)
+		return len(got.TimeLogs[0].TimeLog.GetTime())
+	}
+	// Each record: time, north, east, H (4 bytes), value count, no values.
+	assert.Equal(t, 3, convert(`<TIM A="" D="4"><PTN A="" B="" H=""/></TIM>`, 3))
+	assert.Equal(t, 2, convert(`<TIM A="" D="4"><PTN A="" B="" H="" I=""/></TIM>`, 3))
+	assert.Equal(t, 2, convert(`<TIM A="" D="4"><PTN A="" B=""/></TIM>`, 6))
+}
+
+func TestDuplicateTimeLogs(t *testing.T) {
+	fsys := unitFS(t, `<TIM A="" D="4"><PTN A="" B=""/></TIM>`)
+	fsys["TASKDATA.XML"] = &fstest.MapFile{Data: []byte(unitTaskDataWith(`<TLG A="TLG00001" C="1"/><TLG A="TLG00001" C="1"/>`))}
+	set, err := isoxml.ReadTaskDataSet(fsys)
+	require.NoError(t, err)
+	_, err = efdi.FromTaskDataSet(set, time.UTC)
+	require.ErrorIs(t, err, efdi.ErrDuplicateTimeLog)
+
+	twice := &efdi.TimeLogSet{TimeLogs: []*efdi.TimeLogFile{
+		{Name: "a.bin", TimeLog: &efdi.TimeLog{}},
+		{Name: "a.bin", TimeLog: &efdi.TimeLog{}},
+	}}
+	require.ErrorIs(t, twice.WriteZip(&bytes.Buffer{}), efdi.ErrDuplicateTimeLog)
+}
+
+// Export checks the times as protobuf-java-util's Timestamps.between and
+// add do.
+func TestExport_InvalidTimes(t *testing.T) {
+	at := time.Unix(1_800_000_000, 0)
+	set := func(start *timestamppb.Timestamp) *efdi.TimeLogSet {
+		return &efdi.TimeLogSet{
+			DeviceDescription: &efdi.ISO11783_TaskData{},
+			TimeLogs: []*efdi.TimeLogFile{{
+				Name: "TLG00001.bin", TimeLog: &efdi.TimeLog{Filename: "TLG00001", Time: []*efdi.Time{{Start: start}}},
+			}},
+		}
+	}
+	_, err := set(&timestamppb.Timestamp{Seconds: 1, Nanos: -5}).Export(efdi.ExportOptions{ReplaceTime: &at})
+	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
+
+	yearZero := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)
+	_, err = set(timestamppb.New(at)).Export(efdi.ExportOptions{ReplaceTime: &yearZero})
+	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
+
+	got, err := set(nil).Export(efdi.ExportOptions{ReplaceTime: &at})
+	require.NoError(t, err, "a missing start counts as the epoch, as in protobuf-java")
+	assert.True(t, at.Equal(got.TimeLogs[0].TimeLog.GetTime()[0].GetStart().AsTime()))
+}
+
+func TestWriteISOXML_TimeLogLimits(t *testing.T) {
+	device := &efdi.Device{
+		DeviceId: &efdi.UID{Number: 1}, ClientName: make([]byte, 8), DeviceLocalizationLabel: make([]byte, 7),
+		DeviceElement: []*efdi.DeviceElement{{DeviceElementId: &efdi.UID{Number: 1}, DeviceElementType: efdi.DeviceElement_C_DEVICE}},
+	}
+	write := func(times ...*efdi.Time) (map[string][]byte, error) {
+		set := &efdi.TimeLogSet{
+			DeviceDescription: &efdi.ISO11783_TaskData{Device: []*efdi.Device{device}},
+			TimeLogs:          []*efdi.TimeLogFile{{Name: "TLG00001.bin", TimeLog: &efdi.TimeLog{Time: times}}},
+		}
+		var buf bytes.Buffer
+		if err := set.WriteISOXMLZip(&buf); err != nil {
+			return nil, err
+		}
+		return zipFiles(t, buf.Bytes()), nil
+	}
+	ok := &efdi.Time{Start: timestamppb.New(time.Unix(1_700_000_000, 0)), PositionStart: &efdi.Position{PositionNorth: 50}}
+
+	_, err := write(ok, &efdi.Time{Start: &timestamppb.Timestamp{Seconds: 1e17}})
+	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog, "Java ends the binary file before a time outside Instant's range")
+
+	_, err = write(&efdi.Time{Start: ok.GetStart(), PositionStart: &efdi.Position{PositionNorth: 1000}})
+	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
+
+	_, err = write(&efdi.Time{Start: ok.GetStart(), DataLogValue: []*efdi.DataLogValue{
+		{DeviceElementIdRef: &efdi.UID{Number: 1}, ProcessDataDdi: 0x10001},
+	}})
+	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
+	require.NotErrorIs(t, err, efdi.ErrInvalidDeviceDescription)
+
+	// Java's LocalDate.ofEpochDay fails on this day, before it adds the task.
+	files, err := write(&efdi.Time{Start: &timestamppb.Timestamp{Seconds: 365_242_000_000 * 86400}})
+	require.NoError(t, err)
+	assert.Len(t, files, 1, "only TASKDATA.XML")
+	assert.NotContains(t, string(files["TASKDATA.XML"]), "<TSK")
+}

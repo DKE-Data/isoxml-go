@@ -24,6 +24,8 @@ var ErrInvalidDeviceDescription = errors.New("efdi: invalid device description")
 // ErrInvalidTimeLog means that a time log cannot be written as ISOXML.
 var ErrInvalidTimeLog = errors.New("efdi: invalid time log")
 
+var errRecordTimeRange = errors.New("record time outside the range of java.time.Instant")
+
 // WriteISOXMLZip converts the set to an ISOXML transfer set and writes it
 // as a zip; see WriteISOXML.
 func (s *TimeLogSet) WriteISOXMLZip(w io.Writer) error {
@@ -71,10 +73,14 @@ func (s *TimeLogSet) WriteISOXMLZip(w io.Writer) error {
 // whose length would exceed the TLG B range, keeps its task and TLG element
 // but gets no file length and no files, as in Java.
 //
-// Where Java writes a broken zip or none, WriteISOXML fails: a value
-// outside its attribute's range in the device description, a time log
-// with more than 255 value columns, or a record time or coordinate outside
-// the range of a time log.
+// Where Java writes a broken zip, none, or a time log it cuts short,
+// WriteISOXML fails: a value outside its attribute's range in the device
+// description (ErrInvalidDeviceDescription), and, with ErrInvalidTimeLog,
+// a time log with more than 255 value columns or a DDI above FFFF (Java
+// writes an empty header file), a record time outside the range of
+// java.time.Instant (Java ends the binary file before it), or a coordinate
+// outside ±214.7483647 degrees or not a number (Java stores it cut to the
+// int range, as nonsense).
 func (s *TimeLogSet) WriteISOXML(w *isoxml.SetWriter) error {
 	dd := s.DeviceDescription
 	if dd == nil {
@@ -439,12 +445,17 @@ const (
 // Java's TimeLog.writeTime record sizes: time and two coordinates, plus
 // the altitude, plus the value count; each value takes five bytes.
 const (
-	recordSize      = 15
-	recordSizeUp    = 19
-	valueSize       = 5
-	maxFileSize     = 4294967294
-	javaMaxDay      = 365243219162 // LocalDate.ofEpochDay's limit
-	gpsEpoch        = 315532800    // 1980-01-01T00:00:00Z
+	recordSize   = 15
+	recordSizeUp = 19
+	valueSize    = 5
+	maxFileSize  = 4294967294
+	// LocalDate.ofEpochDay's range.
+	javaMinDay = -365243219162
+	javaMaxDay = 365241780471
+	// Instant's range in epoch seconds.
+	javaMinInstant  = -31557014167219200
+	javaMaxInstant  = 31556889864403199
+	gpsEpoch        = 315532800 // 1980-01-01T00:00:00Z
 	secondsInDay    = 86400
 	statusSimulated = 8
 )
@@ -455,7 +466,7 @@ func (b *isoxmlBuilder) writeTimeLog(w *isoxml.SetWriter, tl *TimeLog, deviceNam
 		return nil
 	}
 	epochDay := times[0].GetStart().GetSeconds() / secondsInDay
-	if epochDay < -javaMaxDay || epochDay > javaMaxDay {
+	if epochDay < javaMinDay || epochDay > javaMaxDay {
 		return nil // Java fails before it adds the task.
 	}
 	day := time.Unix(0, 0).UTC().AddDate(0, 0, int(epochDay))
@@ -490,9 +501,13 @@ func (b *isoxmlBuilder) writeTimeLog(w *isoxml.SetWriter, tl *TimeLog, deviceNam
 		return err
 	}
 	for _, t := range times {
-		if err := enc.Encode(timeLogRecord(t, header, l.index)); err != nil {
+		rec, err := timeLogRecord(t, header, l.index)
+		if err == nil {
+			err = enc.Encode(rec)
+		}
+		if err != nil {
 			_ = enc.Close() // the encode error is the one to report.
-			return err
+			return fmt.Errorf("%w: %w", ErrInvalidTimeLog, err)
 		}
 	}
 	return enc.Close()
@@ -566,17 +581,20 @@ func timeLogHeader(columns []valueColumn, positionUp bool, status int32) (*isoxm
 		h.Logged |= isoxml.PositionFieldUp
 	}
 	for _, c := range columns {
-		ddi, err := checkDDI(c.ddi)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrInvalidTimeLog, err)
+		if c.ddi > math.MaxUint16 {
+			return nil, fmt.Errorf("%w: DDI %d", ErrInvalidTimeLog, c.ddi)
 		}
+		ddi := fmt.Sprintf("%04X", c.ddi)
 		h.DataLogValues = append(h.DataLogValues, &isoxml.DataLogValue{ProcessDataDDI: ddi, DeviceElementIdRef: c.det.DeviceElementId})
-		h.DDIs = append(h.DDIs, uint16(c.ddi)) //nolint:gosec // G115: checked above.
+		h.DDIs = append(h.DDIs, uint16(c.ddi))
 	}
 	return h, nil
 }
 
-func timeLogRecord(t *Time, h *isoxml.TimeLogHeader, index map[int32]int) *isoxml.TimeLogRecord {
+func timeLogRecord(t *Time, h *isoxml.TimeLogHeader, index map[int32]int) (*isoxml.TimeLogRecord, error) {
+	if sec := t.GetStart().GetSeconds(); sec < javaMinInstant || sec > javaMaxInstant {
+		return nil, fmt.Errorf("%w: %d s", errRecordTimeRange, sec)
+	}
 	pos := t.GetPositionStart()
 	rec := &isoxml.TimeLogRecord{
 		HasTime: true,
@@ -598,7 +616,7 @@ func timeLogRecord(t *Time, h *isoxml.TimeLogHeader, index map[int32]int) *isoxm
 			rec.Values = append(rec.Values, isoxml.TimeLogValue{Index: i, DDI: h.DDIs[i], Raw: *v})
 		}
 	}
-	return rec
+	return rec, nil
 }
 
 // javaGPSTime returns the record time Java's Task.GpsTime gives for an

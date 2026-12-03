@@ -62,12 +62,16 @@ func WithMaxBytes(n int64) ReadOption {
 	return func(c *readConfig) { c.maxBytes = n }
 }
 
-// ReadTimeLogSetZip reads an EFDI time log set from a zip. The entry whose
-// base name is DeviceDescription.bin, ignoring case, is the device
-// description; every other entry whose name ends in .bin is a time log,
-// named by its full entry name, as IO-Tool reads them. Other entries and
-// directories are ignored. An entry that is not a valid message fails the
-// read; IO-Tool's EFDI parser leaves it out instead.
+// ReadTimeLogSetZip reads an EFDI time log set from a zip, as IO-Tool's
+// EfdiParser does: the entry whose base name is DeviceDescription.bin,
+// ignoring case, is the device description; every other entry whose name
+// ends in .bin is a time log, named by its full entry name. Other entries
+// and directories are ignored. Two differences: an entry that is not a
+// valid message fails the read, where EfdiParser leaves it out, and of two
+// device descriptions the last counts. IO-Tool's export reads the same zip
+// slightly differently (EfdiTimeLog): it finds the device description by a
+// case-sensitive name ending in DeviceDescription.bin, and keeps the last
+// of two time logs with the same name.
 func ReadTimeLogSetZip(r io.ReaderAt, size int64, opts ...ReadOption) (*TimeLogSet, error) {
 	var cfg readConfig
 	for _, o := range opts {
@@ -133,8 +137,19 @@ func readEntry(f *zip.File, limited bool, remaining *int64) ([]byte, error) {
 }
 
 // WriteZip writes the set as a zip: DeviceDescription.bin first, when the
-// set has a device description, then the time logs under their names.
+// set has a device description, then the time logs under their names. Two
+// entries with the same name fail with ErrDuplicateTimeLog, as in Java.
 func (s *TimeLogSet) WriteZip(w io.Writer) error {
+	names := map[string]bool{}
+	if s.DeviceDescription != nil {
+		names[DeviceDescriptionName] = true
+	}
+	for _, f := range s.TimeLogs {
+		if names[f.Name] {
+			return fmt.Errorf("%w: %s", ErrDuplicateTimeLog, f.Name)
+		}
+		names[f.Name] = true
+	}
 	zw := zip.NewWriter(w)
 	if s.DeviceDescription != nil {
 		if err := writeEntry(zw, DeviceDescriptionName, s.DeviceDescription); err != nil {

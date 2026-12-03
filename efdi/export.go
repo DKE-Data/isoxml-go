@@ -40,9 +40,10 @@ type ExportOptions struct {
 // it exports rather than by the number it had, so a Skip larger than half
 // of the time log carries over into the next one. Both follow IO-Tool.
 //
-// One difference: IO-Tool drops the Filename of a time log whose records
-// it moves, so it names the entry ".bin", and fails on a second such time
-// log. Export keeps the Filename.
+// Moving records checks the times as protobuf-java-util does: a record
+// start, ReplaceTime or a moved start outside the range of a
+// google.protobuf.Timestamp, or a distance beyond ±10000 years, fails with
+// ErrInvalidTimeLog.
 func (s *TimeLogSet) Export(opts ExportOptions) (*TimeLogSet, error) {
 	if opts.ReplaceTime == nil && opts.TimeLog == "" {
 		return s, nil
@@ -72,11 +73,17 @@ func (s *TimeLogSet) Export(opts ExportOptions) (*TimeLogSet, error) {
 	var replace *timestamppb.Timestamp
 	if opts.ReplaceTime != nil {
 		replace = timestamppb.New(*opts.ReplaceTime)
+		if err := replace.CheckValid(); err != nil {
+			return nil, fmt.Errorf("%w: ReplaceTime: %w", ErrInvalidTimeLog, err)
+		}
 	}
 	for _, log := range logs {
 		if skip < len(log.GetTime()) {
 			if replace != nil {
-				log = moveTimeLog(log, skip, replace)
+				var err error
+				if log, err = moveTimeLog(log, skip, replace); err != nil {
+					return nil, err
+				}
 				replace = log.GetTime()[len(log.GetTime())-1].GetStart()
 			}
 			out.TimeLogs = append(out.TimeLogs, &TimeLogFile{Name: log.GetFilename() + ".bin", TimeLog: log})
@@ -88,27 +95,59 @@ func (s *TimeLogSet) Export(opts ExportOptions) (*TimeLogSet, error) {
 
 // moveTimeLog returns the records of log from index skip on, moved so that
 // the first starts at start, as IO-Tool's SimulatorUtils.replaceTime does.
-func moveTimeLog(log *TimeLog, skip int, start *timestamppb.Timestamp) *TimeLog {
-	first := log.GetTime()[skip].GetStart()
+func moveTimeLog(log *TimeLog, skip int, start *timestamppb.Timestamp) (*TimeLog, error) {
+	first := startOf(log.GetTime()[skip])
 	moved := &TimeLog{Filename: log.GetFilename()}
 	for _, t := range log.GetTime()[skip:] {
+		at, err := addTimestamp(start, startOf(t), first)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", log.GetFilename(), err)
+		}
 		c := proto.CloneOf(t)
-		c.Start = addTimestamp(start, t.GetStart(), first)
+		c.Start = at
 		moved.Time = append(moved.Time, c)
 	}
-	return moved
+	return moved, nil
 }
 
-// addTimestamp returns base + (t - from) in seconds and nanoseconds, as
-// protobuf-java-util's Timestamps.add(base, Timestamps.between(from, t)).
-func addTimestamp(base, t, from *timestamppb.Timestamp) *timestamppb.Timestamp {
-	sec := base.GetSeconds() + t.GetSeconds() - from.GetSeconds()
-	nanos := int64(base.GetNanos()) + int64(t.GetNanos()) - int64(from.GetNanos())
-	sec += nanos / 1e9
-	nanos %= 1e9
+// startOf returns the start of t, the zero Timestamp when it has none, as
+// protobuf-java's getStart does.
+func startOf(t *Time) *timestamppb.Timestamp {
+	if s := t.GetStart(); s != nil {
+		return s
+	}
+	return &timestamppb.Timestamp{}
+}
+
+// maxDurationSeconds is the range of a google.protobuf.Duration.
+const maxDurationSeconds = 315_576_000_000
+
+// addTimestamp returns base + (t - from), as protobuf-java-util's
+// Timestamps.add(base, Timestamps.between(from, t)), with its checks.
+func addTimestamp(base, t, from *timestamppb.Timestamp) (*timestamppb.Timestamp, error) {
+	for _, ts := range []*timestamppb.Timestamp{base, t, from} {
+		if err := ts.CheckValid(); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidTimeLog, err)
+		}
+	}
+	dSec, dNanos := normalize(t.GetSeconds()-from.GetSeconds(), int64(t.GetNanos())-int64(from.GetNanos()))
+	if dSec < -maxDurationSeconds || dSec > maxDurationSeconds {
+		return nil, fmt.Errorf("%w: time distance of %d s", ErrInvalidTimeLog, dSec)
+	}
+	sec, nanos := normalize(base.GetSeconds()+dSec, int64(base.GetNanos())+dNanos)
+	at := &timestamppb.Timestamp{Seconds: sec, Nanos: int32(nanos)} //nolint:gosec // G115: normalized to [0, 1e9).
+	if err := at.CheckValid(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidTimeLog, err)
+	}
+	return at, nil
+}
+
+// normalize carries nanoseconds into seconds so that 0 <= nanos < 1e9.
+func normalize(s, n int64) (sec, nanos int64) {
+	sec, nanos = s+n/nanosPerSecond, n%nanosPerSecond
 	if nanos < 0 {
-		nanos += 1e9
+		nanos += nanosPerSecond
 		sec--
 	}
-	return &timestamppb.Timestamp{Seconds: sec, Nanos: int32(nanos)}
+	return sec, nanos
 }

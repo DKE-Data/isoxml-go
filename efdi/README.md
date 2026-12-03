@@ -70,8 +70,14 @@ coordinates are truncated rather than rounded, and the time log length
 (`TLG B`) counts values a record logs twice. `FromTaskDataSet` differs from
 Java where Java's reader mistakes the type of a header value and drops
 every record: it converts time logs whose header fixes the position status,
-PDOP, HDOP or number of satellites, or logs GPS UTC time and date. It keeps
-the device order of TASKDATA.XML, which Java randomises.
+PDOP, HDOP or number of satellites. It keeps the device order of
+TASKDATA.XML, which Java randomises. Where Java writes a broken set or
+none, the conversions return an error.
+
+`FromTaskDataSet` holds the converted records in memory, about 25 times
+the size of the binary time log files. `isoxml.WithMaxXMLBytes` does not
+limit those files, so check the size of an untrusted upload, or the sum of
+its time log sizes, before converting it.
 
 The EFDI protos here have the package `efdi`, IO-Tool's
 `dke.data.common.proto`. Neither conversion packs an `Any`; an `Any` read
