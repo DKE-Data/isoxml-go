@@ -21,9 +21,10 @@ type DeviceProcessData struct {
 type DeviceProcessDataProperty uint8
 
 const (
-	DeviceProcessDataPropertyDefaultSet    DeviceProcessDataProperty = 1 // include this DDI in the default working set the TC should subscribe to
-	DeviceProcessDataPropertySettable      DeviceProcessDataProperty = 2 // the TC may write a setpoint to this DDI (e.g. prescription rate)
-	DeviceProcessDataPropertyControlSource DeviceProcessDataProperty = 4 // v4+ — this element acts as a peer-control source supplying setpoints to another CF
+	DeviceProcessDataPropertyDefaultSet DeviceProcessDataProperty = 1 // include this DDI in the default working set the TC should subscribe to
+	DeviceProcessDataPropertySettable   DeviceProcessDataProperty = 2 // the TC may write a setpoint to this DDI (e.g. prescription rate)
+	// v4+ — this element acts as a peer-control source supplying setpoints to another CF
+	DeviceProcessDataPropertyControlSource DeviceProcessDataProperty = 4
 )
 
 // DeviceProcessDataTriggerMethods is a bit-flag (0–31) listing which TC log

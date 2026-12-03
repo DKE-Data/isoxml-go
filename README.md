@@ -2,8 +2,22 @@
 
 This is an internal agrirouter library for working with ISOXML taskdata format (ISO 11783-10).
 
-It is not intended for use outside of agrirouter and no guarantees are made about API stability at this time.
-If you decide to use this library, please be aware that breaking changes may occur without warning and no support is guaranteed due to limited intended scope of this lib.
+It is not intended for use outside of agrirouter, and no support is guaranteed due to the limited intended scope of this lib.
+
+## Versioning
+
+Releases follow semantic versioning with one rule while the library is below 1.0:
+breaking changes ship only in minor bumps (`v0.1.x` → `v0.2.0`), and patch bumps
+(`v0.2.0` → `v0.2.1`) contain only backward-compatible additions and fixes.
+Pin an exact version and read [CHANGELOG.md](CHANGELOG.md) before upgrading.
+Releases up to `v0.0.6` predate this rule.
+
+## Development
+
+`make` runs `go mod tidy`, `go vet`, `golangci-lint` and the race-enabled tests;
+CI runs the same checks on every pull request.
+Real-world test fixtures live in [`testdata/`](testdata/README.md); read its rules
+before adding one, because this repository is public.
 
 ## Library Design
 

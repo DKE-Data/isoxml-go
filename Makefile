@@ -1,8 +1,8 @@
-all: tidy vet test
+all: tidy vet lint test
 
 .PHONY: test
 test:
-	go test ./...
+	go test -race ./...
 
 .PHONY: tidy
 tidy:
@@ -11,6 +11,10 @@ tidy:
 .PHONY: vet
 vet:
 	go vet ./...
+
+.PHONY: lint
+lint:
+	golangci-lint run ./...
 
 .PHONY: gorelease
 gorelease:

@@ -5,6 +5,6 @@ package isoxml
 // practice. It appears as a child of Task and references a
 // CulturalPractice (required) and optionally an OperationTechnique.
 type OperTechPractice struct {
-	CulturalPracticeIdRef    string `xml:"A,attr"`
-	OperationTechniqueIdRef  string `xml:"B,attr,omitempty"`
+	CulturalPracticeIdRef   string `xml:"A,attr"`
+	OperationTechniqueIdRef string `xml:"B,attr,omitempty"`
 }

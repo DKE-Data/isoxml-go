@@ -1,6 +1,7 @@
 package isoxml
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -45,11 +46,16 @@ func (d *Decimal9) UnmarshalText(text []byte) error {
 	return nil
 }
 
+var (
+	errNoDecimalRepresentation = errors.New("has no xs:decimal representation")
+	errInvalidDecimal          = errors.New("isoxml: invalid xs:decimal")
+)
+
 // formatDecimal renders f in the plain notation xs:decimal requires. prec caps
 // the fraction digits; -1 asks for the shortest form that parses back exactly.
 func formatDecimal(f float64, prec int) ([]byte, error) {
 	if math.IsNaN(f) || math.IsInf(f, 0) {
-		return nil, fmt.Errorf("isoxml: %v has no xs:decimal representation", f)
+		return nil, fmt.Errorf("isoxml: %v %w", f, errNoDecimalRepresentation)
 	}
 	s := strconv.FormatFloat(f, 'f', prec, 64)
 	if strings.ContainsRune(s, '.') {
@@ -71,7 +77,7 @@ func parseDecimal(text []byte) (float64, error) {
 	}
 	f, err := strconv.ParseFloat(s, 64)
 	if err != nil {
-		return 0, fmt.Errorf("isoxml: invalid xs:decimal %q", s)
+		return 0, fmt.Errorf("%w %q", errInvalidDecimal, s)
 	}
 	return f, nil
 }

@@ -21,7 +21,8 @@ type Product struct {
 type ProductType string
 
 const (
-	ProductTypeSingle           ProductType = "1" // default — a single product (no ProductRelation children)
-	ProductTypeMixture          ProductType = "2" // reusable mixture recipe; ingredients listed via ProductRelation; selectable from FMIS/MICS product lists
+	ProductTypeSingle ProductType = "1" // default — a single product (no ProductRelation children)
+	// reusable mixture recipe; ingredients listed via ProductRelation; selectable from FMIS/MICS product lists
+	ProductTypeMixture          ProductType = "2"
 	ProductTypeTemporaryMixture ProductType = "3" // ad-hoc field-mixed recipe; documented but not added to selectable product lists
 )

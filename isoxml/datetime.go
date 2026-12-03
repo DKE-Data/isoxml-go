@@ -19,6 +19,8 @@ import (
 // Use errors.Is(err, isoxml.ErrNoTimezone) to detect it.
 var ErrNoTimezone = errors.New("isoxml: xs:dateTime has no timezone and no fallback Location was supplied")
 
+var errEmptyDateTime = errors.New("isoxml: empty xs:dateTime")
+
 // Layout lists split by whether they require a trailing timezone.
 var (
 	isoxmlDateTimeTZLayouts = []string{
@@ -48,7 +50,7 @@ var (
 // should check the raw field before invoking the accessor.
 func parseISOXMLDateTime(s string, loc *time.Location) (time.Time, error) {
 	if s == "" {
-		return time.Time{}, fmt.Errorf("isoxml: empty xs:dateTime")
+		return time.Time{}, errEmptyDateTime
 	}
 	for _, layout := range isoxmlDateTimeTZLayouts {
 		if t, err := time.Parse(layout, s); err == nil {
