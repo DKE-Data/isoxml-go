@@ -148,6 +148,27 @@ Every pull request that changes the library adds a line under
   compare the writer with IO-Tool's Java EFDI to ISOXML output on a new
   synthetic fixture, `synthetic-efdi-to-isoxml`, made by the harness in
   `testdata/golden/isoxml-writer/`.
+- **efdi:** Conversion between ISOXML and EFDI, matching IO-Tool's Java
+  conversion. `FromTaskDataSet` converts the time logs and device
+  descriptions of an ISOXML transfer set to a `TimeLogSet` (a
+  `DeviceDescription.bin` and one `TimeLog` per time log), with an explicit
+  time zone for the record times. `TimeLogSet.Export` applies IO-Tool's EFDI
+  download parameters (`ExportOptions`: time log selection, skip and time
+  replacement). `TimeLogSet.WriteISOXML` and `WriteISOXMLZip` write a
+  TASKDATA set with the root module's `SetWriter`. `ReadTimeLogSetZip`
+  (with `WithMaxBytes` for untrusted uploads) and `TimeLogSet.WriteZip`
+  read and write EFDI zips. `ErrInvalidReference`, `ErrInvalidTimeLog`,
+  `ErrInvalidDeviceDescription`, `ErrNoDeviceDescription`, `ErrNoTimeLog`,
+  `ErrTimeLogNotFound`, `ErrDuplicateTimeLog` and `ErrSetTooLarge` report
+  failures. The doc comments list where the output reproduces Java's
+  oddities, where it differs (fixed position values in a time log header,
+  the device order of a single time log), and where it fails because Java
+  writes a broken set. Golden tests compare every case of
+  `efdi/testdata/convert/cases.json` with the output of IO-Tool's Java code.
+- **efdi:** The module now requires the root module,
+  `github.com/DKE-Data/isoxml-go`, at a pseudo-version of `main`; the
+  first `efdi/` release should require the root release that contains the
+  writer.
 
 ### Changed
 

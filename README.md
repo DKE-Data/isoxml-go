@@ -143,6 +143,8 @@ and the reserved DDI resolve without it.
 
 ## Writing a transfer set
 
+To convert between ISOXML and EFDI, use the [`efdi`](efdi/README.md) module.
+
 `TaskDataSet.WriteZip` and `WriteDir` write a set that was read:
 TASKDATA.XML (with the external files merged in) and LINKLIST.XML from the
 model, and the time log, grid, binary point and attached files copied
