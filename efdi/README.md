@@ -21,6 +21,63 @@ b, err := efdi.MarshalJSON(&tlg)
 equal to the Java output as parsed JSON, not byte for byte: whitespace and
 the spelling of doubles (`12.0` against `12`) differ. Compare parsed JSON.
 
+## Converting between ISOXML and EFDI
+
+The conversions match IO-Tool's Java code: `FromTaskDataSet` is
+`MainIsoXmlParser.efdi`, `TimeLogSet.Export` is the EFDI download
+(`timelog`, `skip` and `replaceTime`), and `WriteISOXML` is
+`MainEfdiParser.isoxml`. `TimeLogSet` is the zip agrirouter and IO-Tool
+exchange: a `DeviceDescription.bin` and one `TimeLog` per other `.bin`
+entry.
+
+```go
+set, err := isoxml.ReadTaskDataSetZip(file, size, isoxml.WithMaxXMLBytes(256<<20))
+if err != nil {
+	return err
+}
+// Time log records store local time without a zone; name the zone.
+loc, err := time.LoadLocation("Europe/Berlin")
+if err != nil {
+	return err
+}
+efdiSet, err := efdi.FromTaskDataSet(set, loc)
+if err != nil {
+	return err
+}
+from := time.Date(2026, 5, 1, 8, 0, 0, 0, time.UTC)
+moved, err := efdiSet.Export(efdi.ExportOptions{TimeLog: "TLG00001.bin", Skip: 10, ReplaceTime: &from})
+if err != nil {
+	return err
+}
+if err := moved.WriteZip(out); err != nil {
+	return err
+}
+
+// And back: an EFDI zip to an ISOXML transfer set.
+read, err := efdi.ReadTimeLogSetZip(file, size, efdi.WithMaxBytes(512<<20))
+if err != nil {
+	return err
+}
+return read.WriteISOXMLZip(out)
+```
+
+Java's output is reproduced exactly, including its oddities, so that a
+service that replaces IO-Tool's Java backend gives its users the same
+files. The doc comments of `FromTaskDataSet`, `Export` and `WriteISOXML`
+list them, among them: the device process data property is not converted
+to EFDI, `Skip` drops single records only together with `ReplaceTime`,
+coordinates are truncated rather than rounded, and the time log length
+(`TLG B`) counts values a record logs twice. `FromTaskDataSet` differs from
+Java where Java's reader mistakes the type of a header value and drops
+every record: it converts time logs whose header fixes the position status,
+PDOP, HDOP or number of satellites, or logs GPS UTC time and date. It keeps
+the device order of TASKDATA.XML, which Java randomises.
+
+The EFDI protos here have the package `efdi`, IO-Tool's
+`dke.data.common.proto`. Neither conversion packs an `Any`; an `Any` read
+from a zip keeps its type URL, so the difference does not change the
+output.
+
 ## Protos
 
 `proto/agrirouter/technicalmessagetype/efdi.proto` and `gps.proto` are
@@ -50,7 +107,10 @@ code and fails when the result differs from the committed files.
 ## Tests and test data
 
 The tests decode every EFDI Timelog zip in `testdata/payloads/`, re-encode it,
-and compare the JSON helpers with JSON printed by protobuf-java-util.
+and compare the JSON helpers with JSON printed by protobuf-java-util. The
+conversion tests compare every case of `testdata/convert/cases.json` with
+the output of IO-Tool's Java code; see
+[testdata/convert/README.md](testdata/convert/README.md).
 [testdata/README.md](testdata/README.md) describes the payloads and how to run
 the same checks against payloads that cannot be published here.
 

@@ -1,0 +1,386 @@
+package efdi
+
+import (
+	"cmp"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strconv"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/DKE-Data/isoxml-go/isoxml"
+)
+
+// ErrInvalidReference means that a time log refers to a device element
+// that the set does not have.
+var ErrInvalidReference = errors.New("efdi: invalid reference")
+
+// Number bases of ISOXML attributes: DDIs are hexadecimal.
+const (
+	decimal     = 10
+	hexadecimal = 16
+)
+
+// ddiPGN is the DDI of a value logged from a parameter group.
+const ddiPGN = 0xDFFE
+
+// FromTaskDataSet converts the time logs of an ISOXML transfer set to an
+// EFDI time log set, as IO-Tool's Java converter (MainIsoXmlParser.efdi)
+// does. Time log record times are local times without a zone; loc gives
+// it, and a nil loc fails with isoxml.ErrNoTimezone.
+//
+// Every time log of every task becomes a TimeLog named after its file
+// (TLG00001.bin). Each record becomes a Time of type D_EFFECTIVE with its
+// start, its position and a DataLogValue per logged value, in the order
+// of the header's DLVs. A time log whose header or binary file is missing
+// is left out; a header that cannot be parsed, or a binary file without a
+// record with a time, fails the conversion, as in Java. With
+// exactly one time log, the device description holds the devices that its
+// DLVs refer to, or all devices when there are none; otherwise it holds
+// all devices and the time logs are sorted by name.
+//
+// Like IO-Tool, a time log ends before the first record that cannot be
+// converted: a truncated last record that misses its time or a position
+// value, or a record with a value while a DLV of the header refers to a
+// device element the set lacks. With exactly one time log, such a DLV
+// fails the conversion, because the device description needs it.
+//
+// Two differences, where IO-Tool's reader mistakes the type of a header
+// value and therefore ends every time log before its first record: Go
+// converts the records of a header that fixes the position status, PDOP,
+// HDOP or number of satellites, and of one that has both GPS UTC time and
+// date. IO-Tool orders the devices of a single time log by a random key;
+// Go keeps their order in TASKDATA.XML.
+//
+// Like IO-Tool, the device description leaves the property of every
+// device process data (DPD C) unset: IO-Tool's reader asks for it with the
+// wrong type and gets 0.
+func FromTaskDataSet(set *isoxml.TaskDataSet, loc *time.Location) (*TimeLogSet, error) {
+	if loc == nil {
+		return nil, fmt.Errorf("%w: time log records", isoxml.ErrNoTimezone)
+	}
+	td := set.TaskData
+	dets := map[string]deviceElementRef{}
+	for _, dvc := range td.Device {
+		for _, det := range dvc.DeviceElement {
+			dets[det.DeviceElementId] = deviceElementRef{det: det, dvc: dvc}
+		}
+	}
+
+	logs, err := convertTimeLogs(set, dets, loc)
+	if err != nil {
+		return nil, err
+	}
+
+	devices := td.Device
+	if len(logs) == 1 {
+		l := logs[0]
+		if l.refErr != nil {
+			return nil, fmt.Errorf("efdi: %s: %w", l.file.TimeLog.GetFilename(), l.refErr)
+		}
+		if len(l.devices) > 0 {
+			devices = slices.DeleteFunc(slices.Clone(td.Device), func(d *isoxml.Device) bool { return !slices.Contains(l.devices, d) })
+		}
+	} else {
+		slices.SortStableFunc(logs, func(a, b *convertedTimeLog) int {
+			return cmp.Compare(a.file.TimeLog.GetFilename(), b.file.TimeLog.GetFilename())
+		})
+	}
+	dd, err := deviceDescription(td, devices)
+	if err != nil {
+		return nil, err
+	}
+	out := &TimeLogSet{DeviceDescription: dd}
+	for _, l := range logs {
+		out.TimeLogs = append(out.TimeLogs, l.file)
+	}
+	return out, nil
+}
+
+// convertTimeLogs converts the time logs of the set in document order.
+func convertTimeLogs(
+	set *isoxml.TaskDataSet, dets map[string]deviceElementRef, loc *time.Location,
+) ([]*convertedTimeLog, error) {
+	var logs []*convertedTimeLog
+	for _, ref := range set.BinaryFiles() {
+		if ref.Kind != isoxml.BinaryFileKindTimeLog {
+			continue
+		}
+		dec, err := set.OpenTimeLog(&ref)
+		if errors.Is(err, isoxml.ErrMissingFile) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("efdi: %s: %w", ref.Name, err)
+		}
+		l, err := convertTimeLog(ref.Name, dec, dets, loc)
+		if cerr := dec.Close(); err == nil && cerr != nil {
+			err = cerr
+		}
+		if err != nil {
+			return nil, fmt.Errorf("efdi: %s: %w", ref.Name, err)
+		}
+		logs = append(logs, l)
+	}
+	return logs, nil
+}
+
+type deviceElementRef struct {
+	det *isoxml.DeviceElement
+	dvc *isoxml.Device
+}
+
+type convertedTimeLog struct {
+	file *TimeLogFile
+	// devices are those the DLVs refer to.
+	devices []*isoxml.Device
+	// refErr is set when a DLV refers to a missing device element.
+	refErr error
+}
+
+// timeLogColumn is what a DataLogValue of a column needs.
+type timeLogColumn struct {
+	ddi                     uint16
+	det                     *UID
+	pgn                     uint64
+	pgnStartBit, pgnStopBit uint32
+	// err is set when the device element's ID has no number.
+	err error
+}
+
+func convertTimeLog(
+	name string, dec *isoxml.TimeLogDecoder, dets map[string]deviceElementRef, loc *time.Location,
+) (*convertedTimeLog, error) {
+	h := dec.Header()
+	l := &convertedTimeLog{file: &TimeLogFile{Name: name + ".bin", TimeLog: &TimeLog{Filename: name}}}
+	columns := make([]timeLogColumn, len(h.DataLogValues))
+	for i, dlv := range h.DataLogValues {
+		ref, ok := dets[dlv.DeviceElementIdRef]
+		if !ok {
+			if l.refErr == nil {
+				l.refErr = fmt.Errorf("%w: DLV %d refers to device element %q", ErrInvalidReference, i, dlv.DeviceElementIdRef)
+			}
+			continue
+		}
+		uid, err := toUID(ref.det.DeviceElementId)
+		columns[i] = timeLogColumn{ddi: h.DDIs[i], det: uid, err: err}
+		if h.DDIs[i] == ddiPGN {
+			columns[i].pgn = dlv.DataLogPGN
+			columns[i].pgnStartBit = uint32(dlv.DataLogPGNStartBit)
+			columns[i].pgnStopBit = uint32(dlv.DataLogPGNStopBit)
+		}
+		if !slices.Contains(l.devices, ref.dvc) {
+			l.devices = append(l.devices, ref.dvc)
+		}
+	}
+
+	// After the last convertible record, the rest is read only to find a
+	// record with a time, which Java requires.
+	converting, timed := true, false
+	for converting || !timed {
+		rec, err := dec.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		timed = timed || rec.HasTime
+		if converting = converting && convertible(rec, h, columns, l.refErr); !converting {
+			continue
+		}
+		t, err := convertRecord(rec, columns, loc)
+		if err != nil {
+			return nil, err
+		}
+		l.file.TimeLog.Time = append(l.file.TimeLog.Time, t)
+	}
+	if !timed {
+		return nil, fmt.Errorf("%w: no record with a time", ErrInvalidTimeLog)
+	}
+	return l, nil
+}
+
+// convertible reports whether IO-Tool converts the record, or ends the
+// time log before it.
+func convertible(rec *isoxml.TimeLogRecord, h *isoxml.TimeLogHeader, columns []timeLogColumn, refErr error) bool {
+	if rec.Issue == isoxml.TimeLogIssueTruncated && (!rec.HasTime || h.Logged&^rec.Position.Fields != 0) {
+		return false
+	}
+	for _, v := range rec.Values {
+		if refErr != nil || columns[v.Index].err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func convertRecord(rec *isoxml.TimeLogRecord, columns []timeLogColumn, loc *time.Location) (*Time, error) {
+	at, err := rec.Time.Time(loc)
+	if err != nil {
+		return nil, err
+	}
+	p := rec.Position
+	pos := &Position{}
+	if p.Fields.Has(isoxml.PositionFieldNorth) {
+		pos.PositionNorth = p.North
+	}
+	if p.Fields.Has(isoxml.PositionFieldEast) {
+		pos.PositionEast = p.East
+	}
+	if p.Fields.Has(isoxml.PositionFieldUp) {
+		pos.PositionUp = int64(p.Up)
+	}
+	// Java reads the one-byte values as signed bytes.
+	if p.Fields.Has(isoxml.PositionFieldStatus) {
+		pos.PositionStatus = Position_PositionStatus(int8(p.Status)) //nolint:gosec // G115: Java's signed byte.
+	}
+	if p.Fields.Has(isoxml.PositionFieldPDOP) {
+		pos.Pdop = float64(p.PDOP)
+	}
+	if p.Fields.Has(isoxml.PositionFieldHDOP) {
+		pos.Hdop = float64(p.HDOP)
+	}
+	if p.Fields.Has(isoxml.PositionFieldSatellites) {
+		pos.NumberOfSatellites = javaUnsigned(int32(int8(p.Satellites))) //nolint:gosec // G115: Java's signed byte.
+	}
+	if p.Fields.Has(isoxml.PositionFieldGPSUTCTime | isoxml.PositionFieldGPSUTCDate) {
+		gps := time.Date(1980, time.January, 1+int(p.GPSUTCDate), 0, 0, 0, 0, time.UTC).
+			Add(time.Duration(p.GPSUTCTime) * time.Millisecond)
+		pos.GpsUtcTimestamp = timestamppb.New(gps)
+	}
+	t := &Time{
+		Start:         timestamppb.New(time.UnixMilli(at.UnixMilli())),
+		Type:          Time_D_EFFECTIVE,
+		PositionStart: pos,
+	}
+	for i, c := range columns {
+		v, ok := rec.Value(i)
+		if !ok {
+			continue
+		}
+		t.DataLogValue = append(t.DataLogValue, &DataLogValue{
+			ProcessDataDdi:     uint32(c.ddi),
+			ProcessDataValue:   int64(v),
+			DeviceElementIdRef: c.det,
+			DataLogPgn:         c.pgn,
+			DataLogPgnStartBit: c.pgnStartBit,
+			DataLogPgnStopBit:  c.pgnStopBit,
+		})
+	}
+	return t, nil
+}
+
+// idPattern is how IO-Tool reads an object's number from its ID; the sign
+// of a negative ID is dropped.
+var idPattern = regexp.MustCompile(`[A-Z]{3}-?(\d{1,18})`)
+
+func toUID(id string) (*UID, error) {
+	m := idPattern.FindStringSubmatch(id)
+	if m == nil {
+		return nil, fmt.Errorf("%w: invalid ID %q", ErrInvalidReference, id)
+	}
+	n, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid ID %q", ErrInvalidReference, id)
+	}
+	return &UID{Number: n, Uri: []string{m[0]}}, nil
+}
+
+func deviceDescription(td *isoxml.ISO11783TaskData, devices []*isoxml.Device) (*ISO11783_TaskData, error) {
+	dd := &ISO11783_TaskData{
+		VersionMajor:                   ISO11783_TaskData_VersionMajor(javaEnumNumber(string(td.VersionMajorAttr))),
+		VersionMinor:                   javaUnsigned(javaParseInt(td.VersionMinorAttr, decimal)),
+		ManagementSoftwareManufacturer: td.ManagementSoftwareManufacturerAttr,
+		ManagementSoftwareVersion:      td.ManagementSoftwareVersionAttr,
+		TaskControllerManufacturer:     td.TaskControllerManufacturerAttr,
+		TaskControllerVersion:          td.TaskControllerVersionAttr,
+		DataTransferOrigin:             ISO11783_TaskData_DataTransferOrigin(javaEnumNumber(string(td.DataTransferOriginAttr))),
+		DataTransferLanguage:           td.LangAttr,
+	}
+	for _, dvc := range devices {
+		d, err := convertDevice(dvc)
+		if err != nil {
+			return nil, err
+		}
+		dd.Device = append(dd.Device, d)
+	}
+	return dd, nil
+}
+
+// hexBytes decodes a hex attribute; like IO-Tool, an invalid value gives
+// no bytes.
+func hexBytes(s string) []byte {
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+func convertDevice(dvc *isoxml.Device) (*Device, error) {
+	id, err := toUID(dvc.DeviceId)
+	if err != nil {
+		return nil, err
+	}
+	d := &Device{
+		DeviceId:                id,
+		DeviceDesignator:        dvc.DeviceDesignator,
+		DeviceSoftwareVersion:   dvc.DeviceSoftwareVersion,
+		ClientName:              hexBytes(dvc.ClientNAME),
+		DeviceSerialNumber:      dvc.DeviceSerialNumber,
+		DeviceStructureLabel:    hexBytes(dvc.DeviceStructureLabel),
+		DeviceLocalizationLabel: hexBytes(dvc.DeviceLocalizationLabel),
+	}
+	for _, det := range dvc.DeviceElement {
+		id, err := toUID(det.DeviceElementId)
+		if err != nil {
+			return nil, err
+		}
+		e := &DeviceElement{
+			DeviceElementId:         id,
+			DeviceElementObjectId:   uint32(det.DeviceElementObjectId),
+			DeviceElementType:       DeviceElement_DeviceElementType(javaEnumNumber(string(det.DeviceElementType))),
+			DeviceElementDesignator: det.DeviceElementDesignator,
+			DeviceElementNumber:     uint32(det.DeviceElementNumber),
+			ParentObjectId:          uint32(det.ParentObjectId),
+		}
+		for _, dor := range det.DeviceObjectReference {
+			e.DeviceObjectReference = append(e.DeviceObjectReference, &DeviceObjectReference{DeviceObjectId: uint32(dor.DeviceObjectId)})
+		}
+		d.DeviceElement = append(d.DeviceElement, e)
+	}
+	for _, dpd := range dvc.DeviceProcessData {
+		d.DeviceProcessData = append(d.DeviceProcessData, &DeviceProcessData{
+			DeviceProcessDataObjectId:       uint32(dpd.DeviceProcessDataObjectId),
+			DeviceProcessDataDdi:            javaUnsigned(javaParseInt(dpd.DeviceProcessDataDDI, hexadecimal)),
+			DeviceProcessDataTriggerMethods: uint32(dpd.DeviceProcessDataTriggerMethods),
+			DeviceProcessDataDesignator:     dpd.DeviceProcessDataDesignator,
+			DeviceValuePresentationObjectId: uint32(dpd.DeviceValuePresentationObjectId),
+		})
+	}
+	for _, dpt := range dvc.DeviceProperty {
+		d.DeviceProperty = append(d.DeviceProperty, &DeviceProperty{
+			DevicePropertyObjectId:          uint32(dpt.DevicePropertyObjectId),
+			DevicePropertyDdi:               javaUnsigned(javaParseInt(dpt.DevicePropertyDDI, hexadecimal)),
+			DevicePropertyValue:             int64(javaIntValue(dpt.DevicePropertyValue)),
+			DevicePropertyDesignator:        dpt.DevicePropertyDesignator,
+			DeviceValuePresentationObjectId: uint32(dpt.DeviceValuePresentationObjectId),
+		})
+	}
+	for _, dvp := range dvc.DeviceValuePresentation {
+		d.DeviceValuePresentation = append(d.DeviceValuePresentation, &DeviceValuePresentation{
+			DeviceValuePresentationObjectId: uint32(dvp.DeviceValuePresentationObjectId),
+			Offset:                          int64(javaIntValue(dvp.Offset)),
+			Scale:                           float64(dvp.Scale),
+			NumberOfDecimals:                uint32(dvp.NumberOfDecimals),
+			UnitDesignator:                  dvp.UnitDesignator,
+		})
+	}
+	return d, nil
+}

@@ -1,0 +1,198 @@
+package efdi_test
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/DKE-Data/isoxml-go/efdi"
+)
+
+const syntheticEdgeZip = "testdata/convert/synthetic-edge.efdi.zip"
+
+// TestSyntheticEdge_MatchesSource keeps the committed EFDI set
+// synthetic-edge.efdi.zip in step with syntheticEdgeSet. Run `go test -run
+// TestSyntheticEdge -update-convert-fixture` after changing the source,
+// then regenerate the Java goldens as testdata/convert/README.md describes.
+func TestSyntheticEdge_MatchesSource(t *testing.T) {
+	want := syntheticEdgeSet()
+	if *updateConvertFixture {
+		var buf bytes.Buffer
+		require.NoError(t, want.WriteZip(&buf))
+		require.NoError(t, os.WriteFile(syntheticEdgeZip, buf.Bytes(), 0o600))
+	}
+	got := readEFDI(t, syntheticEdgeZip)
+	assert.True(t, proto.Equal(want.DeviceDescription, got.DeviceDescription), "device description; run with -update-convert-fixture")
+	require.Len(t, got.TimeLogs, len(want.TimeLogs))
+	for i, f := range want.TimeLogs {
+		assert.Equal(t, f.Name, got.TimeLogs[i].Name)
+		assert.True(t, proto.Equal(f.TimeLog, got.TimeLogs[i].TimeLog), "%s; run with -update-convert-fixture", f.Name)
+	}
+	assert.Equal(t, filepath.Base(syntheticEdgeZip), "synthetic-edge.efdi.zip")
+}
+
+// syntheticEdgeSet is an invented EFDI time log set with the cases where
+// IO-Tool's EFDI to ISOXML conversion does something particular:
+//   - process data that agree in property, trigger methods, designator and
+//     value presentation, referred to by one device element (one DOR),
+//   - a property referred to twice (two DORs), references to a value
+//     presentation and to a missing object (none), a missing parent,
+//   - offsets and values beyond 32 bits, a reference to a missing value
+//     presentation, designators and units outside the BMP,
+//   - two (device element, DDI) pairs with the same XOR (one column), a
+//     value logged twice in a record, an invalid position status, an
+//     altitude beyond the 32-bit range once multiplied by 1000, and
+//     nanoseconds,
+//   - a time log without records, one with a device element that the
+//     description lacks, and one in a subdirectory.
+func syntheticEdgeSet() *efdi.TimeLogSet {
+	uid := func(n int64) *efdi.UID { return &efdi.UID{Number: n} }
+	ref := func(oids ...uint32) []*efdi.DeviceObjectReference {
+		var r []*efdi.DeviceObjectReference
+		for _, o := range oids {
+			r = append(r, &efdi.DeviceObjectReference{DeviceObjectId: o})
+		}
+		return r
+	}
+	label := func(s string) []byte { return []byte(s) }
+	dd := &efdi.ISO11783_TaskData{
+		VersionMajor:                   efdi.ISO11783_TaskData_VERSION_MAJOR_E2_DIS,
+		VersionMinor:                   7,
+		ManagementSoftwareManufacturer: "isoxml-go test data",
+		TaskControllerManufacturer:     "Edge TC",
+		DataTransferOrigin:             efdi.ISO11783_TaskData_DATA_TRANSFER_ORIGIN_MICS,
+		Device: []*efdi.Device{
+			{
+				DeviceId:                uid(11),
+				DeviceDesignator:        "Prüfgerät 🚜",
+				DeviceSoftwareVersion:   "0.0.1",
+				ClientName:              []byte{0xA0, 0x00, 0x86, 0x00, 0x0D, 0xF9, 0x55, 0x10},
+				DeviceSerialNumber:      "EDGE-1",
+				DeviceStructureLabel:    label("4000000"),
+				DeviceLocalizationLabel: []byte{0xFF, 0x00, 0x00, 0x00, 0x40, 0x65, 0x64},
+				DeviceValuePresentation: []*efdi.DeviceValuePresentation{
+					{DeviceValuePresentationObjectId: 1, Offset: -5, Scale: 0.5, NumberOfDecimals: 1, UnitDesignator: "kg/ha"},
+					{DeviceValuePresentationObjectId: 2, Offset: 5_000_000_000, Scale: 1e-3, NumberOfDecimals: 3, UnitDesignator: "µm 🚜"},
+					{DeviceValuePresentationObjectId: 3, Scale: 1},
+				},
+				DeviceProcessData: []*efdi.DeviceProcessData{
+					{
+						DeviceProcessDataObjectId:       10,
+						DeviceProcessDataDdi:            1,
+						DeviceProcessDataProperty:       1,
+						DeviceProcessDataTriggerMethods: 8,
+						DeviceProcessDataDesignator:     "Rate",
+						DeviceValuePresentationObjectId: 1,
+					},
+					{
+						DeviceProcessDataObjectId:       11,
+						DeviceProcessDataDdi:            2,
+						DeviceProcessDataProperty:       1,
+						DeviceProcessDataTriggerMethods: 8,
+						DeviceProcessDataDesignator:     "Rate",
+						DeviceValuePresentationObjectId: 1,
+					},
+					{DeviceProcessDataObjectId: 12, DeviceProcessDataDdi: 3, DeviceProcessDataTriggerMethods: 1},
+					{DeviceProcessDataObjectId: 13, DeviceProcessDataDdi: 4, DeviceProcessDataTriggerMethods: 1},
+					{
+						DeviceProcessDataObjectId:       14,
+						DeviceProcessDataDdi:            5,
+						DeviceProcessDataProperty:       2,
+						DeviceProcessDataTriggerMethods: 16,
+						DeviceProcessDataDesignator:     "Ünïcode 🚜",
+						DeviceValuePresentationObjectId: 2,
+					},
+					{
+						DeviceProcessDataObjectId:       15,
+						DeviceProcessDataDdi:            0xDFFE,
+						DeviceProcessDataTriggerMethods: 1,
+						DeviceProcessDataDesignator:     "PGN",
+						DeviceValuePresentationObjectId: 99,
+					},
+				},
+				DeviceProperty: []*efdi.DeviceProperty{
+					{
+						DevicePropertyObjectId:          20,
+						DevicePropertyDdi:               0x86,
+						DevicePropertyValue:             3_000_000_000,
+						DevicePropertyDesignator:        "Offset",
+						DeviceValuePresentationObjectId: 3,
+					},
+					{DevicePropertyObjectId: 21, DevicePropertyDdi: 0x87, DevicePropertyValue: -7},
+				},
+				DeviceElement: []*efdi.DeviceElement{
+					{DeviceElementId: uid(101), DeviceElementObjectId: 30, DeviceElementType: efdi.DeviceElement_C_DEVICE, DeviceElementDesignator: "Root",
+						DeviceObjectReference: ref(10, 11, 20, 1, 77, 20)},
+					{
+						DeviceElementId: uid(102), DeviceElementObjectId: 31, DeviceElementType: efdi.DeviceElement_C_FUNCTION,
+						DeviceElementNumber: 1, ParentObjectId: 30,
+						DeviceObjectReference: ref(12, 13, 14, 15, 21)},
+					{
+						DeviceElementId: uid(103), DeviceElementObjectId: 32, DeviceElementType: efdi.DeviceElement_C_SECTION,
+						DeviceElementNumber: 2, ParentObjectId: 99,
+						DeviceObjectReference: ref(12)},
+				},
+			},
+			{
+				DeviceId:                uid(12),
+				ClientName:              []byte{0xA0, 0x00, 0x84, 0x00, 0x0D, 0xF9, 0x55, 0x11},
+				DeviceStructureLabel:    label("5000000"),
+				DeviceLocalizationLabel: []byte{0xFF, 0x00, 0x00, 0x00, 0x40, 0x65, 0x64},
+				DeviceProcessData: []*efdi.DeviceProcessData{
+					{DeviceProcessDataObjectId: 1, DeviceProcessDataDdi: 0x397, DeviceProcessDataTriggerMethods: 1},
+				},
+				DeviceElement: []*efdi.DeviceElement{
+					{DeviceElementId: uid(201), DeviceElementObjectId: 2, DeviceElementType: efdi.DeviceElement_C_DEVICE, DeviceObjectReference: ref(1)},
+				},
+			},
+		},
+	}
+
+	start := time.Date(2026, time.March, 29, 0, 59, 59, 999_999_999, time.UTC)
+	at := func(d time.Duration) *timestamppb.Timestamp { return timestamppb.New(start.Add(d)) }
+	dlv := func(det int64, ddi uint32, v int64) *efdi.DataLogValue {
+		return &efdi.DataLogValue{DeviceElementIdRef: uid(det), ProcessDataDdi: ddi, ProcessDataValue: v}
+	}
+	pos := func(north, east float64, up int64, status efdi.Position_PositionStatus) *efdi.Position {
+		return &efdi.Position{PositionNorth: north, PositionEast: east, PositionUp: up, PositionStatus: status}
+	}
+	return &efdi.TimeLogSet{
+		DeviceDescription: dd,
+		TimeLogs: []*efdi.TimeLogFile{
+			{Name: "TLG00001.bin", TimeLog: &efdi.TimeLog{Filename: "TLG00001", Time: []*efdi.Time{
+				{Start: at(0), PositionStart: pos(52.123456789, -7.000000051, 0, efdi.Position_D_RTK_FINTEGER), DataLogValue: []*efdi.DataLogValue{
+					dlv(101, 1, 100), dlv(101, 1, 200), dlv(102, 3, -1), dlv(103, 2, 42), dlv(201, 0x397, 5_000_000_000),
+				}},
+				{Start: at(1500 * time.Millisecond), PositionStart: pos(52.1234568, -7.0000001, 0, efdi.Position_PositionStatus(9)),
+					DataLogValue: []*efdi.DataLogValue{
+						dlv(102, 5, 7), dlv(102, 0xDFFE, 0x12345678),
+					}},
+				{Start: at(2 * time.Second), PositionStart: pos(-0.00000009, 179.99999999, 0, efdi.Position_D_ERROR)},
+			}}},
+			{Name: "TLG00003.bin", TimeLog: &efdi.TimeLog{Filename: "TLG00003"}},
+			{Name: "TLG00004.bin", TimeLog: &efdi.TimeLog{Filename: "TLG00004", Time: []*efdi.Time{
+				{Start: at(time.Hour), PositionStart: pos(50, 8, 0, efdi.Position_D_GNSS), DataLogValue: []*efdi.DataLogValue{dlv(101, 1, 1)}},
+				{
+					Start:         at(time.Hour + time.Second),
+					PositionStart: pos(50, 8, 0, efdi.Position_D_GNSS),
+					DataLogValue:  []*efdi.DataLogValue{dlv(999, 1, 1)},
+				},
+			}}},
+			{Name: "sub/TLG00007.bin", TimeLog: &efdi.TimeLog{Filename: "TLG00007", Time: []*efdi.Time{
+				{
+					Start:         at(48 * time.Hour),
+					PositionStart: pos(-33.5, 151.25, 3_000_000, efdi.Position_D_NOT_AVAILABLE),
+					DataLogValue:  []*efdi.DataLogValue{dlv(102, 3, -5)},
+				},
+				{Start: at(48*time.Hour + 10*time.Millisecond), PositionStart: pos(-33.5000001, 151.2500001, -12, efdi.Position_D_DGNSS)},
+			}}},
+		},
+	}
+}
