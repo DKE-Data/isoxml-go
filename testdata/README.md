@@ -1,9 +1,11 @@
 # Test data
 
-`taskdata/` holds real ISO 11783-10 TASKDATA sets that the tests in
-`isoxml/fixtures_test.go` parse and round-trip. Each directory is one
-transfer set, copied byte for byte from a public repository published under
-the Apache License 2.0, the same licence as this repository. Datasets from
+`taskdata/` holds ISO 11783-10 TASKDATA sets that the tests in `isoxml/`
+parse and round-trip. Each directory is one transfer set. Most are real
+sets, copied byte for byte from a public repository published under the
+Apache License 2.0, the same licence as this repository. The directories
+named `synthetic-*` were written by hand for this repository and contain no
+real data. Datasets from
 DKE's own tools were not used: they are released for internal use only, or
 contain names of real people. `SHA256SUMS`
 lists the checksum of every file; run `shasum -a 256 -c ../SHA256SUMS` from
@@ -35,6 +37,8 @@ generated it yourself. Before committing:
 | `farmdok-seeding-prescription` | Farmdok seeding prescription map, version 4.3 | no | [Josephinum-Research/isoxml-py] `test/resources/isoxml/v4/farmdoc/seeding/` |
 | `kverneland-imt-timelog` | Kverneland Group IMT task controller, plugfest devices, timelog and two type 2 grids | yes | [dev4Agriculture/isoxml-dotnet] `Dev4Agriculture.ISO11783.ISOXML.Test/testdata/LoadFromStream/SingleDPD.zip`, extracted |
 | `onesoil-grid-type2` | OneSoil variable-rate map, version 3, three type 2 grids | no | [Josephinum-Research/isoxml-py] `test/resources/isoxml/v3/onesoil_demo/` |
+| `synthetic-latin1` | Invented set with German names: `TASKDATA.XML` in ISO-8859-1, an external file in windows-1252 and a `LINKLIST.XML` in UTF-8 with a byte-order mark | no | Written for this repository |
+| `synthetic-version4-elements` | Invented set with the version 4 elements BSN, CAT, GAN, GST and TCC, the root `lang` attribute, and the ID attributes of PNT, PLN and LSG | no | Written for this repository |
 
 Source commits:
 

@@ -5,6 +5,7 @@ type Polygon struct {
 	PolygonDesignator string        `xml:"B,attr,omitempty"`
 	PolygonArea       uint64        `xml:"C,attr,omitempty"`
 	PolygonColour     uint8         `xml:"D,attr,omitempty"`
+	PolygonId         string        `xml:"E,attr,omitempty"`
 	LineString        []*LineString `xml:"LSG"`
 }
 

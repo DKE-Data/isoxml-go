@@ -29,3 +29,21 @@ Every pull request that changes the library adds a line under
 - Real TASKDATA fixtures from seven producers under `testdata/`, with tests
   that parse them, check that marshalling keeps the parsed elements and is
   stable, resolve their companion files and parse their timelog headers.
+- `ReadTaskDataSet`, `ReadTaskDataSetDir` and `ReadTaskDataSetZip` read a
+  whole transfer set from an `fs.FS`, a directory or a zip. They find
+  `TASKDATA.XML` ignoring case at any depth, merge the external files that
+  `XFR` elements refer to, and read `LINKLIST.XML`.
+- `TaskDataSet.BinaryFiles` lists the TLG and grid files of every task with
+  their paths in the set, and `TaskDataSet.Open` opens them.
+- `ISO11783LinkList`, `LinkGroup` and `Link` model `LINKLIST.XML`, with
+  `UnmarshalLinkList`, `ReadLinkList`, `MarshalLinkList` and `LinksFor`.
+- Typed elements for `AFE` (`AttachedFile`), `BSN` (`BaseStation`), `CAT`
+  (`ControlAssignment`), `GAN` (`GuidanceAllocation`), `GST`
+  (`GuidanceShift`), `TCC` (`TaskControllerCapabilities`) and `XFC`
+  (`ExternalFileContents`), the root `lang` attribute, the ID attributes of
+  `PNT`, `PLN` and `LSG`, and the accuracy and binary file attributes of
+  `PNT`. Parsing no longer drops them.
+- `NewXMLDecoder` decodes ISO 11783-10 XML files in ISO-8859-1,
+  ISO-8859-15, windows-1252, US-ASCII and UTF-16 with a byte-order mark.
+  `UnmarshalTaskData`, `ReadTaskData` and `ParseTaskData` use it, so files
+  that declare one of these charsets now parse instead of failing.
