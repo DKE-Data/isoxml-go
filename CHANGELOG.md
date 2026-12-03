@@ -32,7 +32,8 @@ Every pull request that changes the library adds a line under
 - `ReadTaskDataSet`, `ReadTaskDataSetDir` and `ReadTaskDataSetZip` read a
   whole transfer set from an `fs.FS`, a directory or a zip. They find
   `TASKDATA.XML` ignoring case at any depth, merge the external files that
-  `XFR` elements refer to, and read `LINKLIST.XML`.
+  `XFR` elements refer to, and read `LINKLIST.XML`. `WithMaxXMLBytes`
+  limits the XML they read, for untrusted uploads.
 - `TaskDataSet.BinaryFiles` lists the TLG and grid files of every task with
   their paths in the set, and `TaskDataSet.Open` opens them.
 - `ISO11783LinkList`, `LinkGroup` and `Link` model `LINKLIST.XML`, with

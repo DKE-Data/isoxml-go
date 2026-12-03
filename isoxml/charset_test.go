@@ -94,3 +94,37 @@ func TestUnmarshalTaskData_Latin1(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Müller", td.Customer[0].CustomerDesignator)
 }
+
+func TestNewXMLDecoder_ByteOrderMarkWinsOverDeclaration(t *testing.T) {
+	utf8Doc := append([]byte{0xEF, 0xBB, 0xBF}, []byte(`<?xml version="1.0" encoding="ISO-8859-1"?><CTR A="CTR1" B="Grün"/>`)...)
+	assert.Equal(t, "Grün", decodeDesignator(t, utf8Doc))
+
+	utf16Doc := `<?xml version="1.0" encoding="windows-1252"?><CTR A="CTR1" B="Grün €"/>`
+	assert.Equal(t, "Grün €", decodeDesignator(t, encodeUTF16(utf16Doc, binary.LittleEndian)))
+}
+
+func TestNewXMLDecoder_UnpairedSurrogates(t *testing.T) {
+	doc := func(units ...uint16) []byte {
+		var out []byte
+		out = binary.LittleEndian.AppendUint16(out, 0xFEFF)
+		for _, r := range `<CTR A="CTR1" B="` {
+			out = binary.LittleEndian.AppendUint16(out, uint16(r))
+		}
+		for _, u := range units {
+			out = binary.LittleEndian.AppendUint16(out, u)
+		}
+		for _, r := range `"/>` {
+			out = binary.LittleEndian.AppendUint16(out, uint16(r))
+		}
+		return out
+	}
+	assert.Equal(t, "a�b", decodeDesignator(t, doc('a', 0xD834, 'b')))
+	assert.Equal(t, "a�b", decodeDesignator(t, doc('a', 0xDD1E, 'b')))
+	assert.Equal(t, "�𝄞", decodeDesignator(t, doc(0xD834, 0xD834, 0xDD1E)))
+}
+
+func TestNewXMLDecoder_CharsetAliases(t *testing.T) {
+	assert.Equal(t, "Grün", decodeDesignator(t, declared("UTF8", []byte("Grün"))))
+	assert.Equal(t, "ü", decodeDesignator(t, declared("ISO8859_1", []byte{0xFC})))
+	assert.Equal(t, "€", decodeDesignator(t, declared("x-cp1252", []byte{0x80})))
+}

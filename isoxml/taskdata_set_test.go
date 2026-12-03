@@ -311,3 +311,78 @@ func TestReadTaskDataSet_OpenUnknownFile(t *testing.T) {
 	_, err = set.Open("TLG99999.BIN")
 	assert.ErrorIs(t, err, fs.ErrNotExist)
 }
+
+func TestReadTaskDataSet_MaxXMLBytes(t *testing.T) {
+	dir := filepath.Join(fixtureRoot, "deutz-fahr-external-files")
+	var total int64
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	for _, e := range entries {
+		info, err := e.Info()
+		require.NoError(t, err)
+		total += info.Size()
+	}
+
+	_, err = isoxml.ReadTaskDataSetDir(dir, isoxml.WithMaxXMLBytes(total))
+	require.NoError(t, err)
+
+	_, err = isoxml.ReadTaskDataSetDir(dir, isoxml.WithMaxXMLBytes(total/2))
+	require.ErrorIs(t, err, isoxml.ErrSetTooLarge)
+	assert.NotErrorIs(t, err, isoxml.ErrParsingXML)
+
+	files := fixtureFiles(t, "deutz-fahr-external-files", keepName)
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for name, data := range files {
+		f, err := w.Create(name)
+		require.NoError(t, err)
+		_, err = f.Write(data)
+		require.NoError(t, err)
+	}
+	require.NoError(t, w.Close())
+	_, err = isoxml.ReadTaskDataSetZip(bytes.NewReader(buf.Bytes()), int64(buf.Len()), isoxml.WithMaxXMLBytes(100))
+	assert.ErrorIs(t, err, isoxml.ErrSetTooLarge)
+}
+
+func TestReadTaskDataSet_KeepsTransferSetsApart(t *testing.T) {
+	taskData := func(children string) *fstest.MapFile {
+		return &fstest.MapFile{Data: []byte(`<ISO11783_TaskData VersionMajor="4" VersionMinor="3" DataTransferOrigin="1">` +
+			children + `</ISO11783_TaskData>`)}
+	}
+	customers := &fstest.MapFile{Data: []byte(`<XFC><CTR A="CTR1" B="Other set"/></XFC>`)}
+	brokenLinkList := &fstest.MapFile{Data: []byte("<ISO11783LinkList")}
+
+	// B's external file is not A's, even though A names a file of that name.
+	_, err := isoxml.ReadTaskDataSet(fstest.MapFS{
+		"A/TASKDATA.XML": taskData(`<XFR A="CTR00001" B="1"/>`),
+		"B/TASKDATA.XML": taskData(""),
+		"B/CTR00001.XML": customers,
+	})
+	assert.ErrorIs(t, err, isoxml.ErrMissingFile)
+
+	// An unannounced link list elsewhere in the archive is not read.
+	set, err := isoxml.ReadTaskDataSet(fstest.MapFS{
+		"TASKDATA.XML":     taskData(""),
+		"old/LINKLIST.XML": brokenLinkList,
+	})
+	require.NoError(t, err)
+	assert.Nil(t, set.LinkList)
+
+	// A file named by two XFR elements is merged once.
+	set, err = isoxml.ReadTaskDataSet(fstest.MapFS{
+		"TASKDATA.XML": taskData(`<XFR A="CTR00001" B="1"/><XFR A="ctr00001" B="1"/>`),
+		"CTR00001.XML": customers,
+	})
+	require.NoError(t, err)
+	assert.Len(t, set.TaskData.Customer, 1)
+	assert.Len(t, set.ExternalFiles, 2)
+
+	// Outside the TASKDATA directory, the closest match wins.
+	set, err = isoxml.ReadTaskDataSet(fstest.MapFS{
+		"set/TASKDATA.XML":       taskData(`<XFR A="CTR00001" B="1"/>`),
+		"a/deep/er/CTR00001.XML": {Data: []byte(`<XFC><CTR A="CTR1" B="deep"/></XFC>`)},
+		"z/CTR00001.XML":         {Data: []byte(`<XFC><CTR A="CTR1" B="close"/></XFC>`)},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "close", set.TaskData.Customer[0].CustomerDesignator)
+}

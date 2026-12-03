@@ -19,24 +19,30 @@ var errUnsupportedCharset = errors.New("isoxml: unsupported charset")
 // UTF-8 (with or without a byte-order mark), UTF-16 with a byte-order mark,
 // and the single-byte charsets ISO-8859-1, ISO-8859-15, windows-1252 and
 // US-ASCII named in the XML declaration. A byte-order mark takes precedence
-// over the declaration. Other declared charsets fail when decoding starts.
+// over the declaration: the declared charset is then ignored. Other declared
+// charsets fail when decoding starts.
 func NewXMLDecoder(r io.Reader) *xml.Decoder {
 	br := bufio.NewReader(r)
 	var src io.Reader = br
-	transcoded := false
-	if head, err := br.Peek(2); err == nil {
-		switch {
-		case head[0] == 0xFF && head[1] == 0xFE:
-			src, transcoded = newUTF16Reader(br, false), true
-		case head[0] == 0xFE && head[1] == 0xFF:
-			src, transcoded = newUTF16Reader(br, true), true
-		}
+	hasBOM := true
+	// Peek fails only for inputs shorter than a byte-order mark; the decoder
+	// reports those, and any read error, when it reads.
+	head, _ := br.Peek(3)
+	switch {
+	case bytes.HasPrefix(head, []byte{0xEF, 0xBB, 0xBF}):
+		// encoding/xml skips a UTF-8 byte-order mark by itself.
+	case bytes.HasPrefix(head, []byte{0xFF, 0xFE}):
+		src = newUTF16Reader(br, false)
+	case bytes.HasPrefix(head, []byte{0xFE, 0xFF}):
+		src = newUTF16Reader(br, true)
+	default:
+		hasBOM = false
 	}
 
 	d := xml.NewDecoder(src)
 	d.CharsetReader = func(charset string, input io.Reader) (io.Reader, error) {
 		name := strings.ToLower(strings.TrimSpace(charset))
-		if transcoded && strings.HasPrefix(name, "utf-16") {
+		if hasBOM || name == "utf8" {
 			return input, nil
 		}
 		table, ok := charsetTables[name]
@@ -61,16 +67,21 @@ var charsetTables = map[string]*[128]rune{
 	"iso-8859-1":   latin1Table,
 	"iso8859-1":    latin1Table,
 	"iso_8859-1":   latin1Table,
+	"iso8859_1":    latin1Table,
+	"iso-latin-1":  latin1Table,
+	"cp819":        latin1Table,
 	"latin1":       latin1Table,
 	"latin-1":      latin1Table,
 	"l1":           latin1Table,
 	"iso-8859-15":  latin9Table,
 	"iso8859-15":   latin9Table,
 	"iso_8859-15":  latin9Table,
+	"iso8859_15":   latin9Table,
 	"latin9":       latin9Table,
 	"latin-9":      latin9Table,
 	"windows-1252": windows1252Table,
 	"cp1252":       windows1252Table,
+	"x-cp1252":     windows1252Table,
 	"us-ascii":     asciiTable,
 	"ascii":        asciiTable,
 }
@@ -151,6 +162,8 @@ type utf16Reader struct {
 	src       *bufio.Reader
 	bigEndian bool
 	bomSeen   bool
+	held      rune
+	hasHeld   bool
 	buf       bytes.Buffer
 	err       error
 }
@@ -160,6 +173,10 @@ func newUTF16Reader(src *bufio.Reader, bigEndian bool) io.Reader {
 }
 
 func (r *utf16Reader) readUnit() (rune, error) {
+	if r.hasHeld {
+		r.hasHeld = false
+		return r.held, nil
+	}
 	var b [2]byte
 	if _, err := io.ReadFull(r.src, b[:]); err != nil {
 		return 0, err
@@ -170,27 +187,45 @@ func (r *utf16Reader) readUnit() (rune, error) {
 	return rune(b[1])<<8 | rune(b[0]), nil
 }
 
+const (
+	lowSurrogateMin = 0xDC00
+	lowSurrogateMax = 0xDFFF
+)
+
+// nextRune decodes one character. A high surrogate that is not followed by a
+// low one becomes U+FFFD, and the unit after it is kept for the next call.
+func (r *utf16Reader) nextRune() (rune, error) {
+	u, err := r.readUnit()
+	if err != nil || !utf16.IsSurrogate(u) {
+		return u, err
+	}
+	if u >= lowSurrogateMin {
+		return utf8.RuneError, nil
+	}
+	low, err := r.readUnit()
+	switch {
+	case errors.Is(err, io.EOF):
+		return utf8.RuneError, nil
+	case err != nil:
+		return 0, err
+	case low < lowSurrogateMin || low > lowSurrogateMax:
+		r.held, r.hasHeld = low, true
+		return utf8.RuneError, nil
+	}
+	return utf16.DecodeRune(u, low), nil
+}
+
 func (r *utf16Reader) Read(p []byte) (int, error) {
 	if !r.bomSeen {
 		r.bomSeen = true
 		_, r.err = r.readUnit()
 	}
 	for r.err == nil && r.buf.Len() < len(p) {
-		var u rune
-		if u, r.err = r.readUnit(); r.err != nil {
+		var ru rune
+		if ru, r.err = r.nextRune(); r.err != nil {
 			break
 		}
-		if utf16.IsSurrogate(u) {
-			var low rune
-			if low, r.err = r.readUnit(); r.err != nil {
-				if errors.Is(r.err, io.EOF) {
-					r.err = io.ErrUnexpectedEOF
-				}
-				break
-			}
-			u = utf16.DecodeRune(u, low)
-		}
-		r.buf.WriteRune(u)
+		r.buf.WriteRune(ru)
 	}
 	if r.buf.Len() > 0 {
 		return r.buf.Read(p)

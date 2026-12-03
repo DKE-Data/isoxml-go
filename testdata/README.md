@@ -4,8 +4,10 @@
 parse and round-trip. Each directory is one transfer set. Most are real
 sets, copied byte for byte from a public repository published under the
 Apache License 2.0, the same licence as this repository. The directories
-named `synthetic-*` were written by hand for this repository and contain no
-real data. Datasets from
+named `synthetic-*` were written by hand for this repository. Their names
+and places are invented; the device NAMEs and structure labels in
+`synthetic-version4-elements` are taken from the Apache-2.0 fixtures
+`deutz-fahr-external-files` and `kverneland-imt-timelog`. Datasets from
 DKE's own tools were not used: they are released for internal use only, or
 contain names of real people. `SHA256SUMS`
 lists the checksum of every file; run `shasum -a 256 -c ../SHA256SUMS` from

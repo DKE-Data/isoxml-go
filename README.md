@@ -25,10 +25,11 @@ before adding one, because this repository is public.
 `ReadTaskDataSetZip`, `ReadTaskDataSetDir` and `ReadTaskDataSet` (for any `fs.FS`)
 read a whole transfer set: they find `TASKDATA.XML` ignoring case at any depth,
 merge the external files that `XFR` elements refer to, read `LINKLIST.XML`, and
-accept files in ISO-8859-1, windows-1252 and UTF-16 as well as UTF-8.
+accept files in ISO-8859-1, ISO-8859-15, windows-1252, US-ASCII and UTF-16 as well
+as UTF-8. Pass `WithMaxXMLBytes` for untrusted uploads.
 
 ```go
-set, err := isoxml.ReadTaskDataSetZip(file, size)
+set, err := isoxml.ReadTaskDataSetZip(file, size, isoxml.WithMaxXMLBytes(256<<20))
 if err != nil {
 	return err
 }

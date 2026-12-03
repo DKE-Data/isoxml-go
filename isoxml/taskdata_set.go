@@ -16,9 +16,34 @@ import (
 const TaskDataFilename = "TASKDATA.XML"
 
 var (
-	ErrTaskDataNotFound = errors.New("isoxml: no TASKDATA.XML in the transfer set")
-	ErrMissingFile      = errors.New("isoxml: file referenced by the transfer set is missing")
+	// ErrTaskDataNotFound means that a transfer set has no TASKDATA.XML.
+	ErrTaskDataNotFound = errors.New("no TASKDATA.XML in the transfer set")
+	// ErrMissingFile means that TASKDATA.XML refers to an external file or
+	// announces a link list that the transfer set lacks.
+	ErrMissingFile = errors.New("file referenced by the transfer set is missing")
+	// ErrSetTooLarge means that the XML files of a transfer set exceed the
+	// limit set with WithMaxXMLBytes.
+	ErrSetTooLarge = errors.New("transfer set exceeds the XML size limit")
 )
+
+// ReadOption configures how a transfer set is read.
+type ReadOption func(*readOptions)
+
+type readOptions struct {
+	maxXMLBytes int64
+}
+
+// WithMaxXMLBytes limits the bytes that TASKDATA.XML, the external files and
+// LINKLIST.XML may have together, after decompression. Reading a larger set
+// fails with an error wrapping ErrSetTooLarge. Set it for untrusted input: a
+// small zip can inflate to gigabytes of XML, and the whole model is held in
+// memory. Zero or a negative value means no limit, which is the default.
+// Binary files opened through Open are not counted.
+func WithMaxXMLBytes(n int64) ReadOption {
+	return func(o *readOptions) {
+		o.maxXMLBytes = n
+	}
+}
 
 // TaskDataSet is a complete ISO 11783-10 transfer set: TASKDATA.XML with the
 // content of its external files merged in, the link list, and the binary
@@ -42,6 +67,12 @@ type TaskDataSet struct {
 	// byName maps a lower-case file name to the paths of every file with
 	// that name, sorted.
 	byName map[string][]string
+	// otherSetDirs are the directories of the other TASKDATA.XML files in
+	// fsys. Files below them belong to other transfer sets.
+	otherSetDirs []string
+	// budget is the number of XML bytes still allowed, or negative when
+	// there is no limit.
+	budget int64
 }
 
 // ReadTaskDataSet reads the transfer set in fsys.
@@ -49,15 +80,24 @@ type TaskDataSet struct {
 // TASKDATA.XML is found by name, ignoring case, at any depth of fsys, as
 // IO-Tool does for uploaded zips. When several files match, the one closest
 // to the root wins, and among those the first in lexical order. Companion
-// files (external XML files, LINKLIST.XML, TLG and grid files) are also
-// matched ignoring case: in the directory of TASKDATA.XML first, then
-// anywhere in fsys.
+// files (external XML files, TLG and grid files) are also matched ignoring
+// case: in the directory of TASKDATA.XML first, then in the closest other
+// directory of fsys that does not hold another TASKDATA.XML.
 //
-// External files and LINKLIST.XML are parsed; a missing external file, or a
-// LINKLIST.XML that an AttachedFile announces but the set lacks, is an error
-// wrapping ErrMissingFile. Binary files are only listed, see BinaryFiles.
-func ReadTaskDataSet(fsys fs.FS) (*TaskDataSet, error) {
-	s := &TaskDataSet{fsys: fsys, byName: map[string][]string{}}
+// External files are parsed and merged; an external file that several XFR
+// elements name is merged once. LINKLIST.XML is read when an AttachedFile
+// announces it, or when it lies next to TASKDATA.XML. A missing external
+// file, or an announced but missing LINKLIST.XML, is an error wrapping
+// ErrMissingFile. Binary files are only listed, see BinaryFiles.
+func ReadTaskDataSet(fsys fs.FS, opts ...ReadOption) (*TaskDataSet, error) {
+	o := readOptions{}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	s := &TaskDataSet{fsys: fsys, byName: map[string][]string{}, budget: -1}
+	if o.maxXMLBytes > 0 {
+		s.budget = o.maxXMLBytes
+	}
 	if err := s.index(); err != nil {
 		return nil, err
 	}
@@ -74,21 +114,22 @@ func ReadTaskDataSet(fsys fs.FS) (*TaskDataSet, error) {
 }
 
 // ReadTaskDataSetDir reads the transfer set in the directory dir.
-func ReadTaskDataSetDir(dir string) (*TaskDataSet, error) {
+func ReadTaskDataSetDir(dir string, opts ...ReadOption) (*TaskDataSet, error) {
 	if dir == "" {
 		return nil, ErrFilePathEmpty
 	}
-	return ReadTaskDataSet(os.DirFS(dir))
+	return ReadTaskDataSet(os.DirFS(dir), opts...)
 }
 
 // ReadTaskDataSetZip reads the transfer set in a zip archive. r must stay
 // readable for as long as the set's files are opened through Open.
-func ReadTaskDataSetZip(r io.ReaderAt, size int64) (*TaskDataSet, error) {
+// Use WithMaxXMLBytes for uploaded archives.
+func ReadTaskDataSetZip(r io.ReaderAt, size int64, opts ...ReadOption) (*TaskDataSet, error) {
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrReadingFile, err)
+		return nil, fmt.Errorf("%w: %w", ErrReadingFile, err)
 	}
-	return ReadTaskDataSet(zr)
+	return ReadTaskDataSet(zr, opts...)
 }
 
 // Open opens a file of the set by its path in the set's file system, as
@@ -167,7 +208,7 @@ func (s *TaskDataSet) index() error {
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrReadingFile, err)
+		return fmt.Errorf("%w: %w", ErrReadingFile, err)
 	}
 	for _, paths := range s.byName {
 		slices.Sort(paths)
@@ -180,13 +221,13 @@ func (s *TaskDataSet) readTaskData() error {
 	if len(candidates) == 0 {
 		return ErrTaskDataNotFound
 	}
-	s.TaskDataPath = slices.MinFunc(candidates, func(a, b string) int {
-		if d := strings.Count(a, "/") - strings.Count(b, "/"); d != 0 {
-			return d
-		}
-		return strings.Compare(a, b)
-	})
+	s.TaskDataPath = slices.MinFunc(candidates, closerToRoot)
 	s.dir = path.Dir(s.TaskDataPath)
+	for _, c := range candidates {
+		if d := path.Dir(c); d != s.dir && !slices.Contains(s.otherSetDirs, d) {
+			s.otherSetDirs = append(s.otherSetDirs, d)
+		}
+	}
 
 	var td ISO11783TaskData
 	if err := s.decode(s.TaskDataPath, &td); err != nil {
@@ -199,11 +240,16 @@ func (s *TaskDataSet) readTaskData() error {
 func (s *TaskDataSet) mergeExternalFiles() error {
 	s.ExternalFiles = s.TaskData.ExternalFileReference
 	s.TaskData.ExternalFileReference = nil
+	merged := map[string]bool{}
 	for _, xfr := range s.ExternalFiles {
 		p, ok := s.resolve(xfr.Filename + ".XML")
 		if !ok {
 			return fmt.Errorf("%w: %s.XML", ErrMissingFile, xfr.Filename)
 		}
+		if merged[p] {
+			continue
+		}
+		merged[p] = true
 		var contents ExternalFileContents
 		if err := s.decode(p, &contents); err != nil {
 			return err
@@ -218,6 +264,9 @@ func (s *TaskDataSet) readLinkList() error {
 		return strings.EqualFold(afe.FilenameWithExtension, LinkListFilename)
 	})
 	p, ok := s.resolve(LinkListFilename)
+	if ok && !announced && path.Dir(p) != s.dir {
+		ok = false
+	}
 	if !ok {
 		if announced {
 			return fmt.Errorf("%w: %s", ErrMissingFile, LinkListFilename)
@@ -232,28 +281,81 @@ func (s *TaskDataSet) readLinkList() error {
 	return nil
 }
 
-// resolve finds a companion file by name, ignoring case.
+// resolve finds a companion file by name, ignoring case: next to
+// TASKDATA.XML, or else in the closest directory that belongs to no other
+// transfer set.
 func (s *TaskDataSet) resolve(name string) (string, bool) {
-	paths := s.byName[strings.ToLower(name)]
-	if len(paths) == 0 {
-		return "", false
-	}
-	for _, p := range paths {
+	var found []string
+	for _, p := range s.byName[strings.ToLower(name)] {
 		if path.Dir(p) == s.dir {
 			return p, true
 		}
+		if !s.inOtherSet(p) {
+			found = append(found, p)
+		}
 	}
-	return paths[0], true
+	if len(found) == 0 {
+		return "", false
+	}
+	return slices.MinFunc(found, closerToRoot), true
+}
+
+func (s *TaskDataSet) inOtherSet(p string) bool {
+	for _, d := range s.otherSetDirs {
+		if d == "." || strings.HasPrefix(p, d+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// closerToRoot orders paths by depth, then lexically.
+func closerToRoot(a, b string) int {
+	if d := strings.Count(a, "/") - strings.Count(b, "/"); d != 0 {
+		return d
+	}
+	return strings.Compare(a, b)
 }
 
 func (s *TaskDataSet) decode(name string, v any) error {
 	f, err := s.fsys.Open(name)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrReadingFile, err)
+		return fmt.Errorf("%w: %w", ErrReadingFile, err)
 	}
 	defer f.Close()
-	if err := NewXMLDecoder(f).Decode(v); err != nil {
-		return fmt.Errorf("%w: %s: %v", ErrParsingXML, name, err)
+	var r io.Reader = f
+	if s.budget >= 0 {
+		r = &budgetReader{r: f, remaining: &s.budget}
+	}
+	if err := NewXMLDecoder(r).Decode(v); err != nil {
+		if errors.Is(err, ErrSetTooLarge) {
+			return fmt.Errorf("%w: %s", err, name)
+		}
+		return fmt.Errorf("%w: %s: %w", ErrParsingXML, name, err)
 	}
 	return nil
+}
+
+// budgetReader fails with ErrSetTooLarge once more than *remaining bytes
+// have been read through all readers sharing the budget.
+type budgetReader struct {
+	r         io.Reader
+	remaining *int64
+}
+
+func (b *budgetReader) Read(p []byte) (int, error) {
+	if *b.remaining <= 0 {
+		var probe [1]byte
+		n, err := b.r.Read(probe[:])
+		if n > 0 {
+			return 0, ErrSetTooLarge
+		}
+		return 0, err
+	}
+	if int64(len(p)) > *b.remaining {
+		p = p[:*b.remaining]
+	}
+	n, err := b.r.Read(p)
+	*b.remaining -= int64(n)
+	return n, err
 }
