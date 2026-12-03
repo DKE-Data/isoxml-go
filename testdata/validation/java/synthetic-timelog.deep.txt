@@ -1,0 +1,2 @@
+[ERROR] ISO11783_TaskData(ISO11783_TaskData).DVC(DVC-1).DET(DET-1).parentObjectId(oidref): Couldn't find object reference '0'
+[WARNING] ISO11783_TaskData(ISO11783_TaskData).DVC(DVC-1).DET(DET-1).parentObjectId(oidref): Attribute value out of range

@@ -1,0 +1,6 @@
+[ERROR] TLG00001: Couldn't find Device Element DET-9
+[ERROR] TLG00001 [1]: Same timestamp as before
+[ERROR] TLG00001 [3]: 500ms earlier timestamp than before
+[ERROR] TLG00001 [4]: Invalid entry found
+[ERROR] TLG00001 [5]: Input data invalid
+[ERROR] TLG00001 [7]: Input data incomplete

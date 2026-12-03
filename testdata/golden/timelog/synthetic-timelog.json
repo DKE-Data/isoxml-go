@@ -1,0 +1,31 @@
+{
+"fixture": "synthetic-timelog",
+"zone": "Europe/Berlin",
+"timeLogs": [
+{"name": "TLG00001",
+"columns": [
+{"dlv": 0, "ddi": 67, "designator": "Spray width", "unit": "m", "scale": 0.001, "offset": 0, "decimals": 2},
+{"dlv": 1, "ddi": 1, "designator": "Setpoint Rate", "unit": "l/ha", "scale": 0.01, "offset": -100, "decimals": 1},
+{"dlv": 2, "ddi": 134, "designator": "X Offset", "unit": "m", "scale": 0.001, "offset": 0, "decimals": 2},
+{"dlv": 3, "ddi": 141, "designator": "Work State", "unit": "", "scale": 1.0, "offset": 0, "decimals": 0},
+{"dlv": 4, "ddi": 57345, "designator": "Pressure", "unit": "bar", "scale": 2.77778E-4, "offset": 250, "decimals": 3},
+{"dlv": 5, "ddi": 161, "designator": "Section State", "unit": "", "scale": 1.0, "offset": 0, "decimals": 0},
+{"dlv": 6, "ddi": 67, "designator": "", "unit": "", "scale": 1.0, "offset": 0, "decimals": 0},
+{"dlv": 7, "ddi": 116, "designator": "", "unit": "", "scale": 1.0, "offset": 0, "decimals": 0}],
+"records": [
+{"days": 16950, "ms": 28800000, "utc": "2026-05-29T08:00:00Z", "local": "2026-05-29T06:00:00Z", "issue": "", "position": {"north": 52.5, "east": 13.399999999999999, "up": -1234, "status": 4, "pdop": 1.2, "hdop": -0.5, "satellites": 200, "gpsUtcTime": 4294967295, "gpsUtcDate": 16950}, "values": [[0, 3000, 3.0], [1, 15000, 149.0], [2, 42, 0.042], [3, 1, 1.0], [4, -7, 0.067500054], [5, 65535, 65535.0], [6, 100, 100.0], [7, 9, 9.0]]},
+{"days": 16950, "ms": 28800000, "utc": "2026-05-29T08:00:00Z", "local": "2026-05-29T06:00:00Z", "issue": "Same timestamp as before", "position": {"north": 52.5000001, "east": 13.4000001, "up": -1234, "status": 4, "pdop": 1.2, "hdop": -0.5, "satellites": 200, "gpsUtcTime": 4294967295, "gpsUtcDate": 16950}, "values": [[3, 0, 0.0]]},
+{"days": 16950, "ms": 28801000, "utc": "2026-05-29T08:00:01Z", "local": "2026-05-29T06:00:01Z", "issue": "", "position": {"north": -33.9, "east": 18.4, "up": -1234, "status": 4, "pdop": 1.2, "hdop": -0.5, "satellites": 200, "gpsUtcTime": 4294967295, "gpsUtcDate": 16950}, "values": [[1, 200, 1.0]]},
+{"days": 16950, "ms": 28800500, "utc": "2026-05-29T08:00:00.500Z", "local": "2026-05-29T06:00:00.500Z", "issue": "500ms earlier timestamp than before", "position": {"north": 52.500000199999995, "east": 13.4000002, "up": -1234, "status": 4, "pdop": 1.2, "hdop": -0.5, "satellites": 200, "gpsUtcTime": 4294967295, "gpsUtcDate": 16950}, "values": []},
+{"days": 16950, "ms": 28802000, "utc": "2026-05-29T08:00:02Z", "local": "2026-05-29T06:00:02Z", "issue": "Invalid entry found", "position": {"north": 52.500000299999996, "east": 13.400000299999999, "up": -1234, "status": 4, "pdop": 1.2, "hdop": -0.5, "satellites": 200, "gpsUtcTime": 4294967295, "gpsUtcDate": 16950}, "values": [[0, 1, 0.001]]},
+{"days": 16950, "ms": 28803000, "utc": "2026-05-29T08:00:03Z", "local": "2026-05-29T06:00:03Z", "issue": "Input data invalid", "position": {"north": 52.5000004, "east": 13.4000004, "up": -1234, "status": 4, "pdop": 1.2, "hdop": -0.5, "satellites": 200, "gpsUtcTime": 4294967295, "gpsUtcDate": 16950}, "values": [[0, 5, 0.005]]},
+{"days": 16951, "ms": 1000, "utc": "2026-05-30T00:00:01Z", "local": "2026-05-29T22:00:01Z", "issue": "", "position": {"north": 52.5000005, "east": 13.400000499999999, "up": -1234, "status": 4, "pdop": 1.2, "hdop": -0.5, "satellites": 200, "gpsUtcTime": 4294967295, "gpsUtcDate": 16950}, "values": [[0, 6, 0.006]]},
+{"days": 16951, "ms": 2000, "utc": "2026-05-30T00:00:02Z", "local": "2026-05-29T22:00:02Z", "issue": "Input data incomplete", "position": {"north": 52.5000006}, "values": []}]},
+{"name": "TLG00002",
+"columns": [
+{"dlv": 0, "ddi": 67, "designator": "Spray width", "unit": "m", "scale": 0.001, "offset": 0, "decimals": 2}],
+"records": [
+{"days": 16951, "ms": 36000000, "utc": "2026-05-30T10:00:00Z", "local": "2026-05-30T08:00:00Z", "issue": "", "position": {"north": 52.5, "east": 13.399999999999999, "up": 98765, "status": 4, "pdop": 0.90000004, "satellites": 11}, "values": [[0, 3000, 3.0]]},
+{"days": 16951, "ms": 36000200, "utc": "2026-05-30T10:00:00.200Z", "local": "2026-05-30T08:00:00.200Z", "issue": "", "position": {"north": 52.5000001, "east": 13.3999999, "up": 98765, "status": 4, "pdop": 1.0, "satellites": 11}, "values": [[0, 3001, 3.001]]},
+{"days": 16951, "ms": 36000400, "utc": "2026-05-30T10:00:00.400Z", "local": "2026-05-30T08:00:00.400Z", "issue": "", "position": {"north": 52.500000199999995, "east": 13.3999998, "up": 98765, "status": 4, "pdop": 1.1, "satellites": 11}, "values": [[0, 3002, 3.0020000000000002]]}]}]
+}

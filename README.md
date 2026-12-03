@@ -91,6 +91,56 @@ the TLG headers is checked. `WithIOToolScope` reports only what IO-Tool's Java
 validator reported: the root of TASKDATA.XML and its direct children. The
 tests compare both modes with the Java output on every fixture.
 
+## Decoding time logs
+
+`TaskDataSet.OpenTimeLog` reads a TLG header and streams the records of its
+binary file, one at a time, so memory use does not grow with the file. Each
+record has its time, its position and the raw value of each logged DDI.
+`DescribeDataLogValue` resolves a value column to its device element, device
+process data and value presentation, and `Scaling.Apply` turns a raw value
+into a display value. The decoder and the scaling match IO-Tool's Java
+implementation, including how damaged files are read; the doc comments of
+`TimeLogDecoder` and `ScalingOf` list the few deliberate differences.
+
+```go
+func printTimeLog(set *isoxml.TaskDataSet, ref *isoxml.BinaryFileReference, loc *time.Location, dictionary isoxml.DDILookup) error {
+	dec, err := set.OpenTimeLog(ref)
+	if err != nil {
+		return err
+	}
+	defer dec.Close()
+	// Resolve each value column once, not per record.
+	header := dec.Header()
+	sources := make([]*isoxml.DataLogValueSource, len(header.DataLogValues))
+	for i, dlv := range header.DataLogValues {
+		if sources[i], err = set.TaskData.DescribeDataLogValue(dlv, dictionary); err != nil {
+			return err
+		}
+	}
+	for rec, err := range dec.Records() {
+		if err != nil {
+			return err
+		}
+		// The binary file stores local time without a zone; loc supplies it.
+		at, err := rec.Time.Time(loc)
+		if err != nil {
+			return err
+		}
+		for _, v := range rec.Values {
+			src := sources[v.Index]
+			fmt.Println(at, rec.Position.North, rec.Position.East, src.Designator,
+				src.Scaling.Apply(int64(v.Raw)), src.Scaling.Unit)
+		}
+	}
+	return nil
+}
+```
+
+The library contains no DDI data dictionary: the ISO 11783-11 dictionary is
+licensed by ISO. Implement `DDILookup` over the copy you are licensed to use
+and pass it to `DescribeDataLogValue` or `ResolveDDI`. The proprietary range
+and the reserved DDI resolve without it.
+
 ## Library Design
 
 The library provides a set of Go structs that mirror the structure of ISOXML taskdata files directly, with struct tags for XML marshaling/unmarshaling. 

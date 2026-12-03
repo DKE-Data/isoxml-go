@@ -93,6 +93,27 @@ Every pull request that changes the library adds a line under
   MIT-licensed (see `isoxml/rules/README.md`), and `LoadRuleSet` reads another
   one. `WithIOToolScope` limits the checks to what IO-Tool's Java validator
   reported, and `WithValidationMaxXMLBytes` limits the XML read.
+- `ParseTimeLogHeader`, `NewTimeLogDecoder` and `TaskDataSet.OpenTimeLog`
+  decode binary time logs (TLG). The header parser keeps which position
+  values each record stores and which the header fixes. The decoder streams
+  `TimeLogRecord`s (time, position, DDI and raw value of each logged value)
+  through `Next` or the `Records` iterator, with bounded memory. Like
+  IO-Tool's decoder, it resynchronises after damaged bytes and reports
+  damaged records with a `TimeLogIssue` instead of failing.
+  `TimeLogTime.Time` resolves daylight saving transitions as Java does.
+  `PositionField` names the position values; `ErrInvalidTimeLogHeader`,
+  `ErrReadingTimeLog` and `ErrNotTimeLog` report failures.
+- `ISO11783TaskData.DescribeDataLogValue` resolves a time log value column
+  to its device element, device process data (or device property) and
+  device value presentation. `ValueScaling`, `ScalingOf` and
+  `IdentityScaling` scale raw values to display values.
+- `DDILookup`, `DDILookupFunc`, `DDIDefinition` and `ResolveDDI` describe
+  DDIs through a data dictionary the caller supplies; the library ships no
+  dictionary data. `ParseDDI` parses DDI attributes and returns
+  `ErrInvalidDDI`; `DDIProprietaryFirst`, `DDIProprietaryLast` and
+  `DDIReserved` name the DDIs that resolve without a dictionary.
+- A synthetic fixture with two damaged time logs, and golden records from
+  IO-Tool's Java decoder for it and for the Kverneland time log.
 
 ### Fixed
 
