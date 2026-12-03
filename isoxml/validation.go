@@ -208,9 +208,10 @@ func WithValidationMaxXMLBytes(n int64) ValidateOption {
 // rejects.
 //
 // Problems with the data are returned as findings, including a missing or
-// unreadable TASKDATA.XML (a fatal finding, and then the only one). The
-// error is non-nil only when fsys cannot be read or the size limit is
-// exceeded.
+// unreadable TASKDATA.XML (a fatal finding, and then the only one). A file
+// counts as not well-formed when its elements nest deeper than 64 levels.
+// The error is non-nil only when fsys cannot be listed or opened, or the
+// size limit is exceeded.
 //
 // Findings come in a stable order: file by file (TASKDATA.XML, the external
 // files in the order of their XFR elements, LINKLIST.XML, the TLG headers in
@@ -251,8 +252,9 @@ func (rs *RuleSet) ValidateTaskDataSetZip(r io.ReaderAt, size int64, opts ...Val
 
 // ValidateXML checks one XML file against a section of the rule set, at
 // every depth. References are resolved within the file. name is used as
-// Location.File. The error is non-nil only when r cannot be read or section
-// is not in the rule set.
+// Location.File. A file that cannot be read to its end, or is not
+// well-formed, yields a fatal RuleXMLMalformed finding. The error is non-nil
+// only when section is not in the rule set.
 func (rs *RuleSet) ValidateXML(section RuleSection, name string, r io.Reader) ([]Finding, error) {
 	if _, ok := rs.sections[section]; !ok {
 		return nil, fmt.Errorf("%w: unknown section %q", ErrInvalidRuleSet, section)

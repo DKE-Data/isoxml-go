@@ -78,7 +78,9 @@ Known defects kept on purpose, because they are part of the real files:
 - `validation/synthetic-rule-violations/` is a transfer set written by hand
   for this repository. It breaks every rule of IO-Tool's Java validator at
   least once, at the depth IO-Tool's validator checks and deeper, and refers to a
-  missing external file. Its names are invented.
+  missing external file. Its names are invented. It is checked by the golden
+  tests, not listed in `SHA256SUMS`, which covers the copies under
+  `taskdata/`.
 - `validation/java/<set>.validate.txt` is the output of IO-Tool's Java
   validator (`MainIsoXmlParser.validate`) for each set under `taskdata/`
   and `validation/`. `<set>.deep.txt` is the output of the same Java rule

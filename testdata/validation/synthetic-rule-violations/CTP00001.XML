@@ -7,4 +7,6 @@
 			<LSG A="1"/>
 		</PLN>
 	</PFD>
+	<TCC A="A00086000AE00012" B="External task controller" C="4" D="1" E="1" F="1" G="1"/>
+	<P1_X/>
 </XFC>

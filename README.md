@@ -66,10 +66,12 @@ The library does not write GIS formats such as shapefiles or GeoPackage.
 
 ## Validating a transfer set
 
-`DefaultRuleSet` holds IO-Tool's `isoxml.json` rules (MIT-licensed; see
-[isoxml/rules](isoxml/rules/README.md)), and `LoadRuleSet` reads another rule
-file in the same format. `ValidateTaskDataSet`, `ValidateTaskDataSetDir` and
-`ValidateTaskDataSetZip` check a whole transfer set. They return findings as
+`DefaultRuleSet` holds IO-Tool's `isoxml.json` rules, and `LoadRuleSet` reads
+another rule file in the same format. The rule file is embedded in binaries
+that use this package and is MIT-licensed; distribute its notice from
+[isoxml/rules/LICENSE](isoxml/rules/LICENSE) with them.
+`ValidateTaskDataSet`, `ValidateTaskDataSetDir` and `ValidateTaskDataSetZip`
+check a whole transfer set. They return findings as
 data: a `Rule` identifier, a `Severity` and a `Location` (file, line and
 element path). The order is stable: file by file, then in document order.
 

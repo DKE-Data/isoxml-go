@@ -67,8 +67,13 @@ var (
 )
 
 // numericBounds are the value limits of a numeric attribute type when an
-// attribute rule does not set its own. They match the limits IO-Tool's Java
-// validator applies; a rule file's typeFormats may override them.
+// attribute rule does not set its own, and a rule file's typeFormats does not
+// either. For the integer types they are the limits IO-Tool's Java validator
+// applies. Unlike Java, which ignores typeFormats, this package applies its
+// min and max; and a double or decimal without limits is unbounded, where
+// Java would warn about zero and negative values. Neither difference shows
+// with IO-Tool's rule file, which sets the same integer limits in
+// typeFormats and gives every double and decimal attribute its own.
 var numericBounds = map[string][2]float64{
 	attrTypeOID:     {1, 65534},
 	attrTypeOIDRef:  {1, 65534},
@@ -148,6 +153,9 @@ func LoadRuleSet(r io.Reader) (*RuleSet, error) {
 	} {
 		rs.sections[section] = map[string]*elementRule{}
 		for tag, raw := range elements {
+			if raw == nil {
+				return nil, fmt.Errorf("%w: %s %s: %w", ErrInvalidRuleSet, section, tag, errMissingRuleProp)
+			}
 			el, err := raw.build(tag, bounds)
 			if err != nil {
 				return nil, fmt.Errorf("%w: %s %s: %w", ErrInvalidRuleSet, section, tag, err)
@@ -251,6 +259,9 @@ func (f rawRuleFile) typeBounds() (map[string][2]float64, error) {
 func (raw *rawElement) build(tag string, bounds map[string][2]float64) (*elementRule, error) {
 	el := &elementRule{tag: tag, name: raw.Name, byKey: map[string]*attributeRule{}}
 	for key, a := range raw.Attrib {
+		if a == nil {
+			return nil, fmt.Errorf("attribute %s: %w", key, errMissingRuleProp)
+		}
 		attr, err := a.build(key, bounds)
 		if err != nil {
 			return nil, fmt.Errorf("attribute %s: %w", key, err)

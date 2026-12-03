@@ -45,6 +45,7 @@
 [WARNING] ISO11783_TaskData(ISO11783_TaskData).xsi:noNamespaceSchemaLocation(unknown): Unknown attribute
 [WARNING] ISO11783_TaskData(ISO11783_TaskData): Must not contain more than 1 elements of TCC
 [WARNING] ISO11783_TaskData(ISO11783_TaskData): Unknown element: P123_Extension
+[WARNING] ISO11783_TaskData(ISO11783_TaskData): Unknown element: P1_X
 [WARNING] ISO11783_TaskData(ISO11783_TaskData).AFE(AttachedFile).fileType(byte): Attribute value out of range
 [WARNING] ISO11783_TaskData(ISO11783_TaskData).AFE(AttachedFile).filenameWithExtension(string): Attribute value has not the right length
 [WARNING] ISO11783_TaskData(ISO11783_TaskData).BSN(BSN1).baseStationNorth(double): Attribute value out of range
@@ -87,4 +88,5 @@
 [WARNING] ISO11783_TaskData(ISO11783_TaskData).P123_Extension(null).A(unknown): Unknown attribute
 [WARNING] XFC(ExternalFileContents).PFD(PFD1).partfieldArea(ulong): Attribute value out of range
 [WARNING] XFC(ExternalFileContents).PFD(PFD3).PLN(Polygon).LSG(LineString): Contains less than 1 elements of PNT
+[WARNING] XFC(ExternalFileContents).P1_X(null): Unknown element
 [WARNING] ISO11783LinkList(ISO11783LinkList).LGP(LGP1).LNK(A link designator that is longer than allowed).linkDesignator(string): Attribute value is too long

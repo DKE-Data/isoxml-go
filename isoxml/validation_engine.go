@@ -51,18 +51,26 @@ type vDoc struct {
 }
 
 var (
-	errMultipleRoots = errors.New("more than one root element")
-	errUnexpectedEnd = errors.New("unexpected end element")
+	errMultipleRoots    = errors.New("more than one root element")
+	errUnexpectedEnd    = errors.New("unexpected end element")
+	errDuplicateAttr    = errors.New("duplicate attribute")
+	errTextOutsideRoot  = errors.New("text outside the root element")
+	errElementTooDeep   = fmt.Errorf("elements nested deeper than %d levels", maxValidationDepth)
+	xmlWhitespaceCutset = " \t\r\n"
 )
+
+// maxValidationDepth bounds the nesting of elements. ISO 11783-10 files nest
+// fewer than ten levels; the bound keeps hostile files from costing time and
+// memory that grow with the square of their depth.
+const maxValidationDepth = 64
 
 // parseValidationDoc reads an XML file into a tree of vNodes. A file that is
 // not well-formed yields no document and an xml.malformed finding without a
-// severity, which the caller sets. The error is non-nil only for
-// ErrSetTooLarge.
+// severity, which the caller sets; so does a read error, such as a corrupt
+// zip entry. The error is non-nil only for ErrSetTooLarge.
 func parseValidationDoc(rs *RuleSet, section RuleSection, name string, r io.Reader) (*vDoc, Finding, error) {
 	dec := NewXMLDecoder(r)
-	doc := &vDoc{file: name, section: section}
-	var stack []*vNode
+	b := &docBuilder{rs: rs, doc: &vDoc{file: name, section: section}}
 	malformed := func(err error) (*vDoc, Finding, error) {
 		if errors.Is(err, ErrSetTooLarge) {
 			return nil, Finding{}, fmt.Errorf("%w: %s", err, name)
@@ -80,39 +88,72 @@ func parseValidationDoc(rs *RuleSet, section RuleSection, name string, r io.Read
 		if errors.Is(err, io.EOF) {
 			break
 		}
+		if err == nil {
+			line, _ := dec.InputPos()
+			err = b.add(tok, line)
+		}
 		if err != nil {
 			return malformed(err)
 		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			line, _ := dec.InputPos()
-			n := &vNode{tag: qualifiedName(t.Name), line: line}
-			for _, a := range t.Attr {
-				n.attrs = append(n.attrs, vAttr{key: qualifiedName(a.Name), value: a.Value})
-			}
-			n.rule = rs.element(section, n.tag)
-			n.identify()
-			if len(stack) == 0 {
-				if doc.root != nil {
-					return malformed(errMultipleRoots)
-				}
-				doc.root = n
-			} else {
-				n.parent = stack[len(stack)-1]
-				n.parent.children = append(n.parent.children, n)
-			}
-			stack = append(stack, n)
-		case xml.EndElement:
-			if len(stack) == 0 || stack[len(stack)-1].tag != qualifiedName(t.Name) {
-				return malformed(fmt.Errorf("%w </%s>", errUnexpectedEnd, qualifiedName(t.Name)))
-			}
-			stack = stack[:len(stack)-1]
-		}
 	}
-	if len(stack) > 0 || doc.root == nil {
+	if len(b.stack) > 0 || b.doc.root == nil {
 		return malformed(io.ErrUnexpectedEOF)
 	}
-	return doc, Finding{}, nil
+	return b.doc, Finding{}, nil
+}
+
+// docBuilder builds a vDoc from raw XML tokens and checks what RawToken
+// leaves to its caller: that end tags match and that there is one root.
+type docBuilder struct {
+	rs    *RuleSet
+	doc   *vDoc
+	stack []*vNode
+}
+
+func (b *docBuilder) add(tok xml.Token, line int) error {
+	switch t := tok.(type) {
+	case xml.StartElement:
+		return b.start(t, line)
+	case xml.EndElement:
+		if len(b.stack) == 0 || b.stack[len(b.stack)-1].tag != qualifiedName(t.Name) {
+			return fmt.Errorf("%w </%s>", errUnexpectedEnd, qualifiedName(t.Name))
+		}
+		b.stack = b.stack[:len(b.stack)-1]
+	case xml.CharData:
+		if len(b.stack) == 0 && strings.Trim(string(t), xmlWhitespaceCutset) != "" {
+			return errTextOutsideRoot
+		}
+	}
+	return nil
+}
+
+func (b *docBuilder) start(t xml.StartElement, line int) error {
+	if len(b.stack) >= maxValidationDepth {
+		return errElementTooDeep
+	}
+	n := &vNode{tag: qualifiedName(t.Name), line: line, attrs: make([]vAttr, 0, len(t.Attr))}
+	keys := make(map[string]bool, len(t.Attr))
+	for _, a := range t.Attr {
+		key := qualifiedName(a.Name)
+		if keys[key] {
+			return fmt.Errorf("%w %s", errDuplicateAttr, key)
+		}
+		keys[key] = true
+		n.attrs = append(n.attrs, vAttr{key: key, value: a.Value})
+	}
+	n.rule = b.rs.element(b.doc.section, n.tag)
+	n.identify()
+	if len(b.stack) == 0 {
+		if b.doc.root != nil {
+			return errMultipleRoots
+		}
+		b.doc.root = n
+	} else {
+		n.parent = b.stack[len(b.stack)-1]
+		n.parent.children = append(n.parent.children, n)
+	}
+	b.stack = append(b.stack, n)
+	return nil
 }
 
 func qualifiedName(n xml.Name) string {
@@ -188,21 +229,30 @@ const (
 func (s checkScope) reports(n *vNode, depth int) bool {
 	switch s {
 	case scopeRootAndChildren:
-		return depth == depthRoot || depth == depthChild && n.tag != tagExternalFileReference
+		return depth == depthRoot || depth == depthChild && !isTag(n, tagExternalFileReference)
 	case scopeChildrenOfRoot:
 		return depth == depthChild
 	}
 	return true
 }
 
+// isTag compares tags ignoring case, as IO-Tool's Java validator finds XFR,
+// TSK, TLG and AFE elements.
+func isTag(n *vNode, tag string) bool {
+	return strings.EqualFold(n.tag, tag)
+}
+
 type checker struct {
 	rs     *RuleSet
 	ioTool bool
 	ids    map[string][]*vNode
+	// content overrides the children whose content rules an element is
+	// checked against.
+	content map[*vNode][]*vNode
 }
 
 func newChecker(rs *RuleSet, ioTool bool) *checker {
-	return &checker{rs: rs, ioTool: ioTool, ids: map[string][]*vNode{}}
+	return &checker{rs: rs, ioTool: ioTool, ids: map[string][]*vNode{}, content: map[*vNode][]*vNode{}}
 }
 
 // register indexes the IDs and object IDs of a document for references.
@@ -250,23 +300,24 @@ func (c *checker) check(doc *vDoc, scope checkScope) []Finding {
 }
 
 func (c *checker) checkElement(out []Finding, doc *vDoc, n *vNode, trail []LocationElement) []Finding {
-	loc := Location{File: doc.file, Line: n.line, Elements: slices.Clone(trail)}
-	add := func(rule Rule, sev Severity, value, msg string, attrLoc *Location) {
-		l := loc
-		if attrLoc != nil {
-			l = *attrLoc
+	// The path is copied only for an element with findings, and shared by
+	// its findings.
+	var elements []LocationElement
+	add := func(rule Rule, sev Severity, value, msg, key, name, typ string) {
+		if elements == nil {
+			elements = slices.Clone(trail)
 		}
-		out = append(out, Finding{Rule: rule, Severity: sev, Location: l, Value: value, Message: msg})
+		out = append(out, Finding{Rule: rule, Severity: sev, Value: value, Message: msg, Location: Location{
+			File: doc.file, Line: n.line, Elements: elements, Attribute: key, AttributeName: name, AttributeType: typ,
+		}})
 	}
 	if n.rule == nil {
-		add(RuleElementUnknown, SeverityWarning, "", "Unknown element", nil)
+		add(RuleElementUnknown, SeverityWarning, "", "Unknown element", "", "", "")
 	} else {
 		for _, a := range n.rule.attrs {
 			v, present := n.attr(a.key)
-			attrLoc := loc
-			attrLoc.Attribute, attrLoc.AttributeName, attrLoc.AttributeType = a.key, a.name, a.typ
 			for _, iss := range c.checkAttribute(doc, n, a, v, present) {
-				add(iss.rule, iss.severity, v, iss.message, &attrLoc)
+				add(iss.rule, iss.severity, v, iss.message, a.key, a.name, a.typ)
 			}
 		}
 	}
@@ -274,13 +325,15 @@ func (c *checker) checkElement(out []Finding, doc *vDoc, n *vNode, trail []Locat
 		if n.rule != nil && n.rule.byKey[a.key] != nil {
 			continue
 		}
-		attrLoc := loc
-		attrLoc.Attribute, attrLoc.AttributeName, attrLoc.AttributeType = a.key, a.key, attrTypeUnknown
-		add(RuleAttributeUnknown, SeverityWarning, a.value, "Unknown attribute", &attrLoc)
+		add(RuleAttributeUnknown, SeverityWarning, a.value, "Unknown attribute", a.key, a.key, attrTypeUnknown)
 	}
 	if n.rule != nil && n.rule.content != nil {
-		for _, iss := range checkContent(n) {
-			add(iss.rule, SeverityWarning, iss.value, iss.message, nil)
+		children, ok := c.content[n]
+		if !ok {
+			children = n.children
+		}
+		for _, iss := range checkContent(n.rule, children) {
+			add(iss.rule, SeverityWarning, iss.value, iss.message, "", "", "")
 		}
 	}
 	return out
@@ -293,30 +346,30 @@ type issue struct {
 	message  string
 }
 
-func checkContent(n *vNode) []issue {
+func checkContent(rule *elementRule, children []*vNode) []issue {
 	counts := map[string]int{}
 	var order []string
-	for _, child := range n.children {
+	for _, child := range children {
 		if counts[child.tag] == 0 {
 			order = append(order, child.tag)
 		}
 		counts[child.tag]++
 	}
 	var out []issue
-	for _, tag := range n.rule.contentTags {
-		if least := n.rule.content[tag].min; least > 0 && counts[tag] < least {
+	for _, tag := range rule.contentTags {
+		if least := rule.content[tag].min; least > 0 && counts[tag] < least {
 			out = append(out, issue{rule: RuleContentMin, value: tag,
 				message: fmt.Sprintf("Contains less than %d elements of %s", least, tag)})
 		}
 	}
 	for _, tag := range order {
-		rule, ok := n.rule.content[tag]
+		c, ok := rule.content[tag]
 		switch {
 		case !ok:
 			out = append(out, issue{rule: RuleContentUnexpected, value: tag, message: "Unknown element: " + tag})
-		case rule.max >= 0 && counts[tag] > rule.max:
+		case c.max >= 0 && counts[tag] > c.max:
 			out = append(out, issue{rule: RuleContentMax, value: tag,
-				message: fmt.Sprintf("Must not contain more than %d elements of %s", rule.max, tag)})
+				message: fmt.Sprintf("Must not contain more than %d elements of %s", c.max, tag)})
 		}
 	}
 	return out
@@ -529,7 +582,8 @@ func (v *setValidator) run() ([]Finding, error) {
 	}
 	steps := []validationStep{{doc: td, scope: taskDataScope}}
 
-	docs, more, err := v.companions(td.root, tagExternalFileReference, ".XML", RuleSectionTaskData, SeverityFatal, externalScope)
+	docs, more, err := v.companions(td.root, tagExternalFileReference, ".XML", RuleSectionTaskData, SeverityFatal,
+		externalScope, map[string]bool{})
 	if err != nil {
 		return nil, err
 	}
@@ -543,6 +597,7 @@ func (v *setValidator) run() ([]Finding, error) {
 	}
 
 	c := newChecker(v.rs, v.opts.ioToolScope)
+	c.content[td.root] = mergedRootContent(td, docs)
 	for _, s := range steps {
 		if s.doc != nil {
 			c.register(s.doc)
@@ -559,6 +614,22 @@ func (v *setValidator) run() ([]Finding, error) {
 	return out, nil
 }
 
+// mergedRootContent is what the root of TASKDATA.XML contains once the
+// external files are merged: its children other than XFR elements, then the
+// children of each external file.
+func mergedRootContent(td *vDoc, externals []*vDoc) []*vNode {
+	var children []*vNode
+	for _, n := range td.root.children {
+		if !isTag(n, tagExternalFileReference) {
+			children = append(children, n)
+		}
+	}
+	for _, d := range externals {
+		children = append(children, d.root.children...)
+	}
+	return children
+}
+
 // fullScopeFiles parses LINKLIST.XML and the TLG headers of the tasks in
 // TASKDATA.XML and the external files.
 func (v *setValidator) fullScopeFiles(td *vDoc, externals []*vDoc) ([]validationStep, error) {
@@ -566,12 +637,13 @@ func (v *setValidator) fullScopeFiles(td *vDoc, externals []*vDoc) ([]validation
 	if err != nil {
 		return nil, err
 	}
+	seen := map[string]bool{}
 	for _, d := range append([]*vDoc{td}, externals...) {
 		for _, task := range d.root.children {
-			if task.tag != tagTask {
+			if !isTag(task, tagTask) {
 				continue
 			}
-			_, more, err := v.companions(task, tagTimeLog, ".XML", RuleSectionLogData, SeverityError, scopeAll)
+			_, more, err := v.companions(task, tagTimeLog, ".XML", RuleSectionLogData, SeverityError, scopeAll, seen)
 			if err != nil {
 				return nil, err
 			}
@@ -582,15 +654,14 @@ func (v *setValidator) fullScopeFiles(td *vDoc, externals []*vDoc) ([]validation
 }
 
 // companions parses the files that the children with the given tag name in
-// their A attribute, each file once, in document order.
+// their A attribute, in document order, skipping files already seen.
 func (v *setValidator) companions(parent *vNode, tag, ext string, section RuleSection, sev Severity,
-	scope checkScope,
+	scope checkScope, seen map[string]bool,
 ) ([]*vDoc, []validationStep, error) {
 	var docs []*vDoc
 	var steps []validationStep
-	seen := map[string]bool{}
 	for _, child := range parent.children {
-		if child.tag != tag {
+		if !isTag(child, tag) {
 			continue
 		}
 		base, _ := child.attr("A")
@@ -620,7 +691,7 @@ func (v *setValidator) companions(parent *vNode, tag, ext string, section RuleSe
 func (v *setValidator) linkList(td *vDoc) ([]validationStep, error) {
 	announced := slices.ContainsFunc(td.root.children, func(n *vNode) bool {
 		name, _ := n.attr("A")
-		return n.tag == tagAttachedFile && strings.EqualFold(name, LinkListFilename)
+		return isTag(n, tagAttachedFile) && strings.EqualFold(name, LinkListFilename)
 	})
 	p, ok := v.set.resolve(LinkListFilename)
 	if ok && !announced && path.Dir(p) != v.set.dir {

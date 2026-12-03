@@ -294,6 +294,23 @@ func TestValidateXML_Malformed(t *testing.T) {
 	}
 }
 
+func TestValidateXML_RejectsWhatJavaRejects(t *testing.T) {
+	rs := loadTestRules(t)
+	deep := `<ROOT I="ROT1">` + strings.Repeat("<OBJ A=\"1\">", 64) + strings.Repeat("</OBJ>", 64) + `</ROOT>`
+	for name, doc := range map[string]string{
+		"duplicate attribute":  `<ROOT I="ROT1" I="ROT2"><ITM A="ITM1"/></ROOT>`,
+		"text before the root": `junk<ROOT I="ROT1"><ITM A="ITM1"/></ROOT>`,
+		"text after the root":  `<ROOT I="ROT1"><ITM A="ITM1"/></ROOT>trailing`,
+		"nested too deep":      deep,
+	} {
+		findings := validateTestXML(t, rs, doc)
+		assert.Equal(t, []ruleHit{{isoxml.RuleXMLMalformed, isoxml.SeverityFatal}}, hits(findings), name)
+	}
+	ok := `<?xml version="1.0"?>` + "\n<!-- c -->\n" + `<ROOT I="ROT1">` + strings.Repeat("<OBJ A=\"1\">", 62) +
+		strings.Repeat("</OBJ>", 62) + "<ITM A=\"ITM1\"/></ROOT>\n"
+	assert.NotContains(t, hits(validateTestXML(t, rs, ok)), ruleHit{isoxml.RuleXMLMalformed, isoxml.SeverityFatal})
+}
+
 func TestValidateXML_UnknownSection(t *testing.T) {
 	_, err := loadTestRules(t).ValidateXML("other", "X.XML", strings.NewReader(`<X/>`))
 	assert.ErrorIs(t, err, isoxml.ErrInvalidRuleSet)
@@ -450,11 +467,32 @@ func TestValidateTaskDataSet_FileFindings(t *testing.T) {
 	}
 }
 
+func TestValidateTaskDataSet_RootContentIncludesExternalFiles(t *testing.T) {
+	fsys := fstest.MapFS{
+		"TASKDATA.XML": {Data: []byte(minimalRoot + `<TCC A="A00086000AE00012" B="TC" C="4" D="1" E="1" F="1" G="1"/>` +
+			`<XFR A="CTR00001" B="1"/></ISO11783_TaskData>`)},
+		"CTR00001.XML": {Data: []byte(`<XFC><TCC A="A00086000AE00012" B="TC" C="4" D="1" E="1" F="1" G="1"/><P1_X/></XFC>`)},
+	}
+	findings, err := isoxml.DefaultRuleSet().ValidateTaskDataSet(fsys, isoxml.WithIOToolScope())
+	require.NoError(t, err)
+	got := []string{}
+	for _, f := range findings {
+		got = append(got, f.String())
+	}
+	assert.Equal(t, []string{
+		"ISO11783_TaskData(ISO11783_TaskData): Must not contain more than 1 elements of TCC",
+		"ISO11783_TaskData(ISO11783_TaskData): Unknown element: P1_X",
+		"XFC(ExternalFileContents).P1_X(null): Unknown element",
+	}, got)
+}
+
 func TestValidateTaskDataSet_TimeLogHeaders(t *testing.T) {
 	fsys := fstest.MapFS{
 		"TASKDATA.XML": {Data: []byte(minimalRoot + `<TSK A="TSK1" G="1">` +
-			`<TLG A="TLG00001" C="1"/><TLG A="TLG00002" C="1"/><TLG A="TLG00003" C="1"/></TSK></ISO11783_TaskData>`)},
+			`<TLG A="TLG00001" C="1"/><TLG A="TLG00002" C="1"/><TLG A="TLG00003" C="1"/></TSK>` +
+			`<XFR A="TASK2" B="1"/></ISO11783_TaskData>`)},
 		"TLG00001.XML": {Data: []byte(`<TIM A="" D="4"><PTN A="" B="" D=""/><DLV A="0001" B="" C="DET9"/></TIM>`)},
+		"TASK2.XML":    {Data: []byte(`<XFC><TSK A="TSK2" G="1"><TLG A="TLG00001" C="1"/></TSK></XFC>`)},
 		"TLG00003.XML": {Data: []byte(`<TIM A="" D="4">`)},
 	}
 	rs := isoxml.DefaultRuleSet()
