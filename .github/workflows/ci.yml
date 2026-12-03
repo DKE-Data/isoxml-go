@@ -56,3 +56,88 @@ jobs:
       - name: verify fixture checksums
         working-directory: testdata/taskdata
         run: sha256sum -c ../SHA256SUMS
+
+  efdi-vet:
+    name: efdi vet
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: efdi
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: efdi/go.mod
+          cache-dependency-path: efdi/go.sum
+      - run: go vet ./...
+      - name: check go.mod is tidy
+        run: go mod tidy -diff
+
+  efdi-lint:
+    name: efdi lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: efdi/go.mod
+          cache-dependency-path: efdi/go.sum
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          working-directory: efdi
+
+  efdi-test:
+    name: efdi test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: efdi
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: efdi/go.mod
+          cache-dependency-path: efdi/go.sum
+      - run: go test -race ./...
+
+  efdi-generate:
+    name: efdi generate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: efdi
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: efdi/internal/tools/go.mod
+          cache-dependency-path: efdi/internal/tools/go.sum
+      - name: check the tools module is tidy
+        working-directory: efdi/internal/tools
+        run: go mod tidy -diff
+      - name: check protoc-gen-go matches the protobuf runtime
+        run: |
+          tool=$(cd internal/tools && go list -m -f '{{.Version}}' google.golang.org/protobuf)
+          runtime=$(go list -m -f '{{.Version}}' google.golang.org/protobuf)
+          test "$tool" = "$runtime" || {
+            echo "::error::protoc-gen-go $tool in internal/tools/go.mod differs from google.golang.org/protobuf $runtime in go.mod."
+            exit 1
+          }
+      - run: go generate ./...
+      - name: check the generated code is up to date
+        run: |
+          git status --porcelain -- .
+          test -z "$(git status --porcelain -- .)" || {
+            git diff -- .
+            echo "::error::Generated EFDI code is stale. Run 'go generate ./...' in efdi/ and commit the result."
+            exit 1
+          }

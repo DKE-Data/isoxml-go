@@ -14,9 +14,11 @@ Releases up to `v0.0.6` predate this rule.
 
 ## Development
 
-`make` runs `go mod tidy`, `go vet`, `golangci-lint` and the race-enabled tests.
-CI runs the same checks on every pull request and on `main`, fails when `go.mod`
-is not tidy, and verifies the fixture checksums.
+`make` runs `go mod tidy`, `go vet`, `golangci-lint` and the race-enabled tests
+in both modules: the root module and the [`efdi`](efdi/README.md) sub-module with
+the generated EFDI protobuf code. `make generate` regenerates that code.
+CI runs the same checks on every pull request and on `main`, fails when a `go.mod`
+is not tidy or the generated EFDI code is stale, and verifies the fixture checksums.
 Real-world test fixtures live in [`testdata/`](testdata/README.md); read its rules
 before adding one, because this repository is public.
 

@@ -1,0 +1,14 @@
+# Generates the Go code for the EFDI protos. Run `go generate ./...` from the
+# efdi directory; see doc.go. buf and protoc-gen-go are pinned in
+# internal/tools/go.mod.
+version: v2
+clean: false
+inputs:
+  - directory: proto
+plugins:
+  - local: ["go", "tool", "-modfile=internal/tools/go.mod", "protoc-gen-go"]
+    out: .
+    opt:
+      - module=github.com/DKE-Data/isoxml-go/efdi
+      - Magrirouter/technicalmessagetype/efdi.proto=github.com/DKE-Data/isoxml-go/efdi
+      - Magrirouter/technicalmessagetype/gps.proto=github.com/DKE-Data/isoxml-go/efdi
