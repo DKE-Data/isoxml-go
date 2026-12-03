@@ -39,6 +39,7 @@ generated it yourself. Before committing:
 | `farmdok-seeding-prescription` | Farmdok seeding prescription map, version 4.3 | no | [Josephinum-Research/isoxml-py] `test/resources/isoxml/v4/farmdoc/seeding/` |
 | `kverneland-imt-timelog` | Kverneland Group IMT task controller, plugfest devices, timelog and two type 2 grids | yes | [dev4Agriculture/isoxml-dotnet] `Dev4Agriculture.ISO11783.ISOXML.Test/testdata/LoadFromStream/SingleDPD.zip`, extracted |
 | `onesoil-grid-type2` | OneSoil variable-rate map, version 3, three type 2 grids | no | [Josephinum-Research/isoxml-py] `test/resources/isoxml/v3/onesoil_demo/` |
+| `synthetic-geometry` | Invented set with a type 1 grid, a partfield boundary whose exterior ring is clockwise, unclosed and repeats a point, a hole and an unusable hole, a polygon whose ring is a binary point file (`PNT00001.BIN`), a fence line string and a point | no | Written for this repository |
 | `synthetic-latin1` | Invented set with German names: `TASKDATA.XML` in ISO-8859-1, an external file in windows-1252 and a `LINKLIST.XML` in UTF-8 with a byte-order mark | no | Written for this repository |
 | `synthetic-version4-elements` | Invented set with the version 4 elements BSN, CAT, GAN, GST and TCC, the root `lang` attribute, and the ID attributes of PNT, PLN and LSG | no | Written for this repository |
 
@@ -46,6 +47,14 @@ Source commits:
 
 - [Josephinum-Research/isoxml-py] at `8ae036d71c88b327a9139d0e73602e84d961fe8c`
 - [dev4Agriculture/isoxml-dotnet] at `4ce66504fd82acf2655d7e98cd998719bd78b830`
+
+Expected grid values and polygon rings in the tests come from IO-Tool's Java
+implementation, run on these public fixtures only: its `Grid`/`GridEntry`
+classes for the cells, `IsoXmlPolygonReader` with `ShpWriter.ring` for the
+rings, and `Geo.readBinaryPoints` for `PNT00001.BIN`. The grid tests compare a
+SHA-256 sum of the Java output for every cell. The Java code reads `PointUp`
+as a decimal although it is an integer, so it ignores that attribute; the
+binary point file therefore leaves it out, and a unit test covers it instead.
 
 Known defects kept on purpose, because they are part of the real files:
 

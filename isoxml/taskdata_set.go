@@ -144,29 +144,36 @@ type BinaryFileKind string
 const (
 	BinaryFileKindTimeLog BinaryFileKind = "TLG" // a TimeLog: an XML header and a binary file of records
 	BinaryFileKindGrid    BinaryFileKind = "GRD" // a Grid: a binary file of cells
+	BinaryFileKindPoint   BinaryFileKind = "PNT" // a binary Point: a file of points
 )
 
 // BinaryFileReference is a binary file that a Task of the set refers to.
 type BinaryFileReference struct {
 	Kind BinaryFileKind
+	// Task is the Task that holds the element, or nil for a binary point
+	// outside a Task (in a Partfield, for example).
 	Task *Task
 	// TimeLog is set when Kind is BinaryFileKindTimeLog.
 	TimeLog *TimeLog
 	// Grid is set when Kind is BinaryFileKindGrid.
 	Grid *Grid
+	// Point is set when Kind is BinaryFileKindPoint.
+	Point *Point
 	// Name is the file name without extension, as the element states it
 	// (for example "TLG00001").
 	Name string
 	// HeaderPath is the path of a time log's XML header in the set, or empty
-	// when the file is missing or Kind is BinaryFileKindGrid.
+	// when the file is missing or Kind is not BinaryFileKindTimeLog.
 	HeaderPath string
 	// BinaryPath is the path of the .BIN file in the set, or empty when the
 	// file is missing.
 	BinaryPath string
 }
 
-// BinaryFiles lists the TLG and grid files of every Task, in document order,
-// without reading them.
+// BinaryFiles lists the binary files of the set without reading them: for
+// every Task in document order its TLG files, its grid files and the binary
+// point files in its treatment zones, then the binary point files of every
+// Partfield (in its polygons, line strings, points and guidance groups).
 func (s *TaskDataSet) BinaryFiles() []BinaryFileReference {
 	var refs []BinaryFileReference
 	for _, task := range s.TaskData.Task {
@@ -192,8 +199,88 @@ func (s *TaskDataSet) BinaryFiles() []BinaryFileReference {
 				BinaryPath: binary,
 			})
 		}
+		for _, tzn := range task.TreatmentZone {
+			refs = s.appendPointFiles(refs, task, tzn.Polygon, nil, nil)
+		}
+	}
+	for _, pfd := range s.TaskData.Partfield {
+		refs = s.appendPointFiles(refs, nil, pfd.Polygon, pfd.LineString, pfd.Point)
+		for _, ggp := range pfd.GuidanceGroup {
+			for _, gpn := range ggp.GuidancePattern {
+				var lsgs []*LineString
+				if gpn.LineString != nil {
+					lsgs = []*LineString{gpn.LineString}
+				}
+				refs = s.appendPointFiles(refs, nil, gpn.BoundaryPolygon, lsgs, nil)
+			}
+			refs = s.appendPointFiles(refs, nil, ggp.BoundaryPolygon, nil, nil)
+		}
 	}
 	return refs
+}
+
+// appendPointFiles appends the binary points among the polygons, line
+// strings and points, in this order.
+func (s *TaskDataSet) appendPointFiles(refs []BinaryFileReference, task *Task,
+	polygons []*Polygon, lineStrings []*LineString, points []*Point,
+) []BinaryFileReference {
+	for _, pln := range polygons {
+		refs = s.appendPointFiles(refs, task, nil, pln.LineString, nil)
+	}
+	for _, lsg := range lineStrings {
+		refs = s.appendPointFiles(refs, task, nil, nil, lsg.Points)
+	}
+	for _, pnt := range points {
+		if pnt.Filename == "" {
+			continue
+		}
+		binary, _ := s.resolve(pnt.Filename + ".BIN")
+		refs = append(refs, BinaryFileReference{
+			Kind:       BinaryFileKindPoint,
+			Task:       task,
+			Point:      pnt,
+			Name:       pnt.Filename,
+			BinaryPath: binary,
+		})
+	}
+	return refs
+}
+
+// ReadGrid reads and decodes the file of grid, which task holds. A missing
+// file is an error wrapping ErrMissingFile; see Grid.DecodeCells for the
+// others.
+func (s *TaskDataSet) ReadGrid(task *Task, grid *Grid) (*GridCells, error) {
+	f, err := s.openBinary(grid.Filename)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return grid.DecodeCells(task, f)
+}
+
+// ReadBinaryPoints reads and decodes the binary point file that p names.
+// A missing file is an error wrapping ErrMissingFile; see
+// DecodeBinaryPoints for the others. It makes TaskDataSet a
+// BinaryPointReader for the Geometry methods.
+func (s *TaskDataSet) ReadBinaryPoints(p *Point) ([]PointGeometry, error) {
+	f, err := s.openBinary(p.Filename)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return DecodeBinaryPoints(p, f)
+}
+
+func (s *TaskDataSet) openBinary(name string) (fs.File, error) {
+	p, ok := s.resolve(name + ".BIN")
+	if !ok {
+		return nil, fmt.Errorf("%w: %s.BIN", ErrMissingFile, name)
+	}
+	f, err := s.fsys.Open(p)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrReadingFile, err)
+	}
+	return f, nil
 }
 
 func (s *TaskDataSet) index() error {

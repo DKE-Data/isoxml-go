@@ -35,10 +35,32 @@ set, err := isoxml.ReadTaskDataSetZip(file, size, isoxml.WithMaxXMLBytes(256<<20
 if err != nil {
 	return err
 }
-for _, ref := range set.BinaryFiles() { // TLG and grid files, not decoded
+for _, ref := range set.BinaryFiles() { // TLG, grid and point files, not decoded
 	fmt.Println(ref.Kind, ref.Name, ref.BinaryPath)
 }
 ```
+
+## Grids and geometry
+
+`TaskDataSet.ReadGrid` decodes a grid file of type 1 or 2, and the `Geometry`
+methods of `Polygon`, `LineString` and `Point` return coordinates with their
+attributes. Polygon rings come closed, exterior rings counter-clockwise and holes
+clockwise; `Ring.Clockwise` gives the shapefile orientation. Pass the set as the
+`BinaryPointReader` so that binary point files (`PNT*.BIN`) are read.
+
+```go
+task := set.TaskData.Task[0]
+cells, err := set.ReadGrid(task, task.Grid[0])
+if err != nil {
+	return err
+}
+for _, v := range cells.Cell(0, 0).Values { // row 0 is the southernmost
+	fmt.Println(v.ProcessDataVariable.ProcessDataDDI, v.Value)
+}
+boundary, err := set.TaskData.Partfield[0].Polygon[0].Geometry(set)
+```
+
+The library does not write GIS formats such as shapefiles or GeoPackage.
 
 ## Library Design
 

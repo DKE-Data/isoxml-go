@@ -61,3 +61,23 @@ Every pull request that changes the library adds a line under
   `go generate ./...` in `efdi/` regenerates the code with pinned buf and
   protoc-gen-go; CI vets, lints and tests the module and fails when the
   generated code is stale. Its first release will be tagged `efdi/v0.1.0`.
+- `Grid.DecodeCells` and `TaskDataSet.ReadGrid` decode grid files of types 1
+  and 2 into `GridCells`: per cell the treatment zone and its process data
+  values (`GridCell`, `GridValue`), and the cell area (`GridBounds`).
+  Wrong file sizes and unknown treatment zone codes fail with
+  `ErrInvalidGrid`.
+- `Polygon.Geometry`, `LineString.Geometry` and `Point.Geometry` convert
+  geometry with its attributes into `PolygonGeometry`, `LineStringGeometry`
+  and `PointGeometry`. Polygon rings are closed and oriented (exterior
+  counter-clockwise, holes clockwise); unusable line strings are listed in
+  `PolygonGeometry.Skipped`. `Ring` has `SignedArea`, `IsCounterClockwise`,
+  `Closed`, `CounterClockwise`, `Clockwise` and `Validate`.
+- Binary point files (`PNT*.BIN`): `DecodeBinaryPoints`,
+  `TaskDataSet.ReadBinaryPoints` (a `BinaryPointReader` for the `Geometry`
+  methods), `Point.BinaryFields` with the `PointField` constants, and
+  `TaskDataSet.BinaryFiles` lists them with kind `BinaryFileKindPoint`.
+
+### Fixed
+
+- Marshalling a binary point writes the attributes its file holds with an
+  empty value, as read, instead of `C="0" D="0"`.

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ISO11783_TaskData VersionMajor="4" VersionMinor="3" ManagementSoftwareManufacturer="isoxml-go test data" ManagementSoftwareVersion="1.0" DataTransferOrigin="1">
+    <PFD A="PFD1" C="North field" D="60000">
+        <PLN A="1" B="Boundary" C="60000" D="2" E="PLN1">
+            <LSG A="1" F="LSG1">
+                <PNT A="2" C="52.000" D="8.000"/>
+                <PNT A="2" C="52.002" D="8.000"/>
+                <PNT A="2" C="52.002" D="8.000"/>
+                <PNT A="2" C="52.002" D="8.003"/>
+                <PNT A="2" C="52.000" D="8.003"/>
+            </LSG>
+            <LSG A="2" F="LSG2">
+                <PNT A="2" C="52.0005" D="8.001"/>
+                <PNT A="2" C="52.0005" D="8.002"/>
+                <PNT A="2" C="52.0015" D="8.002"/>
+                <PNT A="2" C="52.0015" D="8.001"/>
+                <PNT A="2" C="52.0005" D="8.001"/>
+            </LSG>
+            <LSG A="2" F="LSG3">
+                <PNT A="2" C="52.0001" D="8.0001"/>
+                <PNT A="2" C="52.0002" D="8.0002"/>
+                <PNT A="2" C="52.0001" D="8.0001"/>
+            </LSG>
+        </PLN>
+        <PLN A="6" B="Pond" E="PLN2">
+            <LSG A="1" F="LSG4">
+                <PNT A="" C="" D="" F="" H="" I="" J="PNT00001" K="88"/>
+            </LSG>
+        </PLN>
+        <LSG A="7" B="Fence" C="500" D="333" E="3" F="LSG5">
+            <PNT A="2" C="52.000" D="7.9995" E="61000"/>
+            <PNT A="2" C="52.002" D="7.9995" E="61500" F="4"/>
+        </LSG>
+        <PNT A="3" B="Gate" C="52.001" D="7.9995" E="61200" F="5" G="PNT1" H="0.02" I="0.05"/>
+    </PFD>
+    <TSK A="TSK1" B="Fertilising" E="PFD1" G="1" H="1">
+        <TZN A="1" B="Low">
+            <PDV A="0006" B="10000"/>
+            <PDV A="0001" B="50"/>
+        </TZN>
+        <TZN A="2" B="Medium">
+            <PDV A="0006" B="20000"/>
+            <PDV A="0001" B="60"/>
+        </TZN>
+        <TZN A="3" B="High">
+            <PDV A="0006" B="30000"/>
+            <PDV A="0001" B="70"/>
+        </TZN>
+        <GRD A="52.000" B="8.000" C="0.0005" D="0.001" E="3" F="4" G="GRD00001" H="12" I="1"/>
+    </TSK>
+</ISO11783_TaskData>

@@ -129,6 +129,16 @@ var fixtures = []struct {
 		},
 	},
 	{
+		dir: "synthetic-geometry",
+		want: fixtureSummary{
+			VersionMajor:                   isoxml.VersionMajorE2FDIS,
+			ManagementSoftwareManufacturer: "isoxml-go test data",
+			Partfields:                     1,
+			Tasks:                          1,
+			Grids:                          1,
+		},
+	},
+	{
 		dir: "synthetic-latin1",
 		want: fixtureSummary{
 			VersionMajor:                   isoxml.VersionMajorE2FDIS,
