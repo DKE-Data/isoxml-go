@@ -30,6 +30,19 @@ Every pull request that changes the library adds a line under
 
 ### Added
 
+- **efdi:** Streaming conversions with bounded memory. `StreamTaskDataSet`
+  (ISOXML) and `StreamTimeLogSetZip` (an EFDI zip from an `io.ReaderAt`)
+  return a `TimeLogStream` that keeps the device description but not the
+  records. `TimeLogStream.ExportZip` writes the EFDI zip of `Export` and
+  `WriteZip`, and `WriteISOXML` and `WriteISOXMLZip` write the ISOXML
+  set of the in-memory `WriteISOXML`, reading one record at a time: the
+  peak live heap stays at a few MiB for 200 MiB of time logs. The output
+  and the errors are the same as those of the in-memory functions. They
+  take a `context.Context` and stop within `RecordBatch` records of its
+  cancellation. `TimeLogSet.Stream` streams a set in memory, and
+  `NewTimeLogSource` makes a time log from any reader of an encoded
+  `TimeLog`. `FromTaskDataSet`, `Export` and `WriteISOXML` now run on the
+  streaming code; their results are unchanged.
 - CI for pull requests and `main`: `go vet`, `golangci-lint` and race-enabled
   tests.
 - Real TASKDATA fixtures from seven producers under `testdata/`, with tests

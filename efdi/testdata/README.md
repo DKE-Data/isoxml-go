@@ -22,6 +22,11 @@ This repository is public. Do not add payloads that you did not create, unless
 their source publishes them under a licence compatible with Apache-2.0 and
 they contain no personal data.
 
+## Fuzz corpus
+
+`fuzz/FuzzTimeLogWireReader/` holds inputs that `go test -fuzz` found, which
+`FuzzTimeLogWireReader` replays on every run. They are invented bytes.
+
 ## Regenerating the Java JSON
 
 `java/DumpJson.java` prints one zip entry with the IO-Tool printer. With

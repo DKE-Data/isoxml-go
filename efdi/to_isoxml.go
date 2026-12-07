@@ -597,7 +597,7 @@ func (b *isoxmlBuilder) scanTimeLog(ctx context.Context, src *TimeLogSource) (*t
 		l.ok = false
 		return l, nil
 	}
-	l.length = uint64(length)
+	l.length = uint64(length) //nolint:gosec // G115: not negative.
 	return l, nil
 }
 

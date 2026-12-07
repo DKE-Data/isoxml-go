@@ -56,7 +56,7 @@ func writeLargeSet(t testing.TB, w *isoxml.SetWriter, timeLogs, records int, hea
 			rec.Position.North = 52 + float64(i%1000)*1e-5
 			rec.Position.East = 8 + float64(i%997)*1e-5
 			for v := range rec.Values {
-				rec.Values[v].Raw = int32(i*(v+1)) % 100_000 //nolint:gosec // G115: test data.
+				rec.Values[v].Raw = int32(i*(v+1)) % 100_000
 			}
 			require.NoError(t, enc.Encode(rec))
 		}

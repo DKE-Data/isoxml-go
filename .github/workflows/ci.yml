@@ -106,6 +106,10 @@ jobs:
           go-version-file: efdi/go.mod
           cache-dependency-path: efdi/go.sum
       - run: go test -race ./...
+      # The race detector slows the 200 MiB conversion tenfold, so the
+      # race-enabled run skips it.
+      - name: bounded memory of the streaming conversions
+        run: go test -count=1 -run '^TestStream_BoundedMemory$' -v .
 
   efdi-generate:
     name: efdi generate

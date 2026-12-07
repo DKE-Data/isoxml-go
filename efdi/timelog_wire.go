@@ -32,6 +32,9 @@ type timeLogWireReader struct {
 	// fields holds the raw fields other than the records, when collect.
 	fields []byte
 	value  bytes.Buffer
+	// varint holds the bytes of the last varint read, as they were
+	// encoded: unknown fields keep a varint that is longer than needed.
+	varint []byte
 }
 
 func newTimeLogWireReader(r io.Reader, collect bool) *timeLogWireReader {
@@ -54,7 +57,7 @@ func (d *timeLogWireReader) next() ([]byte, error) {
 		keep := isRecord || d.collect
 		d.value.Reset()
 		if keep && !isRecord {
-			d.value.Write(protowire.AppendVarint(nil, tag))
+			d.value.Write(d.varint)
 		}
 		if err := d.readValue(num, typ, keep, !isRecord, 0); err != nil {
 			return nil, wireError(err)
@@ -72,6 +75,7 @@ func (d *timeLogWireReader) next() ([]byte, error) {
 // io.EOF only when the input ends before its first byte.
 func (d *timeLogWireReader) readVarint() (uint64, error) {
 	var v uint64
+	d.varint = d.varint[:0]
 	for i := range binary.MaxVarintLen64 {
 		c, err := d.r.ReadByte()
 		if err != nil {
@@ -83,6 +87,7 @@ func (d *timeLogWireReader) readVarint() (uint64, error) {
 		if i == binary.MaxVarintLen64-1 && c > 1 {
 			return 0, errWireFormat
 		}
+		d.varint = append(d.varint, c)
 		v |= uint64(c&0x7f) << (7 * i) //nolint:mnd // seven bits per byte.
 		if c < 0x80 {                  //nolint:mnd // the continuation bit.
 			return v, nil
@@ -97,12 +102,11 @@ func (d *timeLogWireReader) readVarint() (uint64, error) {
 func (d *timeLogWireReader) readValue(num protowire.Number, typ protowire.Type, keep, withLength bool, depth int) error {
 	switch typ {
 	case protowire.VarintType:
-		v, err := d.readVarint()
-		if err != nil {
+		if _, err := d.readVarint(); err != nil {
 			return err
 		}
 		if keep {
-			d.value.Write(protowire.AppendVarint(nil, v))
+			d.value.Write(d.varint)
 		}
 		return nil
 	case protowire.Fixed32Type:
@@ -118,34 +122,40 @@ func (d *timeLogWireReader) readValue(num protowire.Number, typ protowire.Type, 
 			return errWireFormat
 		}
 		if keep && withLength {
-			d.value.Write(protowire.AppendVarint(nil, n))
+			d.value.Write(d.varint)
 		}
 		return d.read(int64(n), keep)
 	case protowire.StartGroupType:
-		if depth >= maxGroupDepth {
-			return errWireFormat
-		}
-		for {
-			tag, err := d.readVarint()
-			if err != nil {
-				return err
-			}
-			if keep {
-				d.value.Write(protowire.AppendVarint(nil, tag))
-			}
-			n, t := protowire.DecodeTag(tag)
-			if t == protowire.EndGroupType {
-				if n != num {
-					return errWireFormat
-				}
-				return nil
-			}
-			if err := d.readValue(n, t, keep, true, depth+1); err != nil {
-				return err
-			}
-		}
+		return d.readGroup(num, keep, depth)
 	default: // an end group without a start, or a reserved type
 		return errWireFormat
+	}
+}
+
+// readGroup reads the fields of a group and its end tag, as readValue
+// reads a field.
+func (d *timeLogWireReader) readGroup(num protowire.Number, keep bool, depth int) error {
+	if depth >= maxGroupDepth {
+		return errWireFormat
+	}
+	for {
+		tag, err := d.readVarint()
+		if err != nil {
+			return err
+		}
+		if keep {
+			d.value.Write(d.varint)
+		}
+		n, typ := protowire.DecodeTag(tag)
+		if typ == protowire.EndGroupType {
+			if n != num {
+				return errWireFormat
+			}
+			return nil
+		}
+		if err := d.readValue(n, typ, keep, true, depth+1); err != nil {
+			return err
+		}
 	}
 }
 

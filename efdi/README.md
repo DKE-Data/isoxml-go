@@ -75,9 +75,52 @@ TASKDATA.XML, which Java randomises. Where Java writes a broken set or
 none, the conversions return an error.
 
 `FromTaskDataSet` holds the converted records in memory, about 25 times
-the size of the binary time log files. `isoxml.WithMaxXMLBytes` does not
-limit those files, so check the size of an untrusted upload, or the sum of
-its time log sizes, before converting it.
+the size of the binary time log files. For sets of more than a few MB, use
+the streaming functions below.
+
+### Streaming
+
+`StreamTaskDataSet` and `StreamTimeLogSetZip` return a `TimeLogStream`
+that keeps only the device description and a description of each time
+log. Its methods read the records one at a time from the transfer set or
+the zip while they write the result to an `io.Writer`: `ExportZip` writes
+the EFDI zip that `Export` and `WriteZip` write, and `WriteISOXMLZip` the
+ISOXML zip that `WriteISOXMLZip` writes. The output is byte for byte the
+same as that of the in-memory functions, and so are the errors.
+
+```go
+set, err := isoxml.ReadTaskDataSetZip(file, size, isoxml.WithMaxXMLBytes(256<<20))
+if err != nil {
+	return err
+}
+stream, err := efdi.StreamTaskDataSet(ctx, set, loc)
+if err != nil {
+	return err
+}
+if err := stream.ExportZip(ctx, out, efdi.ExportOptions{TimeLog: "TLG00001.bin"}); err != nil {
+	return err // out holds part of a zip; discard it
+}
+
+// And back.
+read, err := efdi.StreamTimeLogSetZip(ctx, file, size)
+if err != nil {
+	return err
+}
+return read.WriteISOXMLZip(ctx, out)
+```
+
+The peak live heap stays at a few MiB whatever the size of the time logs:
+a test converts 200 MiB of binary time logs (about 600 MiB of EFDI) in
+both directions and checks a bound of 16 MiB. What remains in memory is
+the TASKDATA.XML of the ISOXML set, the device description and, per time
+log, its value columns. Each conversion reads a time log more than once
+(the first read checks it, so that the conversions fail where the in-memory
+ones fail), so the set or zip must stay readable while the stream is used.
+They check the context before every `RecordBatch` (1024) records, so a
+cancelled conversion stops within one batch. Unlike the in-memory
+functions, they write as they go: on an error, part of the output is
+written. `NewTimeLogSource` makes a time log of a stream from any reader
+of an encoded `TimeLog`, for callers that read EFDI zips their own way.
 
 The EFDI protos here have the package `efdi`, IO-Tool's
 `dke.data.common.proto`. Neither conversion packs an `Any`; an `Any` read

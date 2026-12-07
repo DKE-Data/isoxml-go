@@ -169,7 +169,7 @@ func convertTimeLogs(
 		if err != nil {
 			return nil, fmt.Errorf("efdi: %s: %w", ref.Name, err)
 		}
-		l, err := checkTimeLog(ctx, set, ref, dec, dets, loc)
+		l, err := checkTimeLog(ctx, set, &ref, dec, dets, loc)
 		if cerr := dec.Close(); err == nil && cerr != nil {
 			err = cerr
 		}
@@ -208,7 +208,7 @@ type timeLogColumn struct {
 // and returns it with the number of records it converts and a source that
 // converts them anew on each read.
 func checkTimeLog(
-	ctx context.Context, set *isoxml.TaskDataSet, ref isoxml.BinaryFileReference, dec *isoxml.TimeLogDecoder,
+	ctx context.Context, set *isoxml.TaskDataSet, ref *isoxml.BinaryFileReference, dec *isoxml.TimeLogDecoder,
 	dets map[string]deviceElementRef, loc *time.Location,
 ) (*convertedTimeLog, error) {
 	h := dec.Header()
@@ -216,7 +216,7 @@ func checkTimeLog(
 	columns := l.resolveColumns(h, dets)
 	src := &TimeLogSource{Name: ref.Name + ".bin", head: &TimeLog{Filename: ref.Name}, owned: true}
 	src.open = func() (recordReader, error) {
-		d, err := set.OpenTimeLog(&ref)
+		d, err := set.OpenTimeLog(ref)
 		if err != nil {
 			return nil, fmt.Errorf("efdi: %s: %w", ref.Name, err)
 		}
