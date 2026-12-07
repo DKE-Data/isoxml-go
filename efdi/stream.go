@@ -34,6 +34,17 @@ type TimeLogStream struct {
 	// TimeLogs are in the order of the set. A caller may reorder or drop
 	// them before writing.
 	TimeLogs []*TimeLogSource
+
+	// relax, when set, makes the methods skip what they cannot write.
+	relax *relaxer
+}
+
+// SetOptions applies opts to the methods of s that write it: Relaxed makes
+// them skip what they cannot write, and WithMaxBytes has no effect. The
+// functions that return a TimeLogStream apply their options already; this
+// is for a stream made from NewTimeLogSource.
+func (s *TimeLogStream) SetOptions(opts ...ReadOption) {
+	s.relax = newReadConfig(opts).relax
 }
 
 // TimeLogSource is a time log of a TimeLogStream: its zip entry name, its
@@ -120,9 +131,10 @@ func headOf(tl *TimeLog) *TimeLog {
 }
 
 // Stream returns the set as a TimeLogStream that reads the records from
-// memory, to write it with the methods of TimeLogStream.
-func (s *TimeLogSet) Stream() *TimeLogStream {
-	out := &TimeLogStream{DeviceDescription: s.DeviceDescription}
+// memory, to write it with the methods of TimeLogStream. Relaxed makes
+// those methods skip what they cannot write.
+func (s *TimeLogSet) Stream(opts ...ReadOption) *TimeLogStream {
+	out := &TimeLogStream{DeviceDescription: s.DeviceDescription, relax: newReadConfig(opts).relax}
 	for _, f := range s.TimeLogs {
 		times := f.TimeLog.GetTime()
 		out.TimeLogs = append(out.TimeLogs, &TimeLogSource{
@@ -155,18 +167,17 @@ func (*sliceRecords) close() error { return nil }
 // but keeps only the device description and the fields of each time log
 // other than its records: it reads each time log once to check it and to
 // count its records, then again whenever it is written. WithMaxBytes limits
-// the bytes of this first read.
+// the bytes of this first read. With Relaxed, it leaves out entries as
+// ReadTimeLogSetZip does, and the stream's methods relax too.
 func StreamTimeLogSetZip(ctx context.Context, r io.ReaderAt, size int64, opts ...ReadOption) (*TimeLogStream, error) {
-	var cfg readConfig
-	for _, o := range opts {
-		o(&cfg)
-	}
+	cfg := newReadConfig(opts)
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
 		return nil, fmt.Errorf("efdi: reading zip: %w", err)
 	}
 	budget := &byteBudget{limited: cfg.maxBytes > 0, remaining: cfg.maxBytes}
-	set := &TimeLogStream{}
+	set := &TimeLogStream{relax: cfg.relax}
+	entries := 0
 	for _, f := range zr.File {
 		if f.FileInfo().IsDir() {
 			continue
@@ -176,25 +187,44 @@ func StreamTimeLogSetZip(ctx context.Context, r io.ReaderAt, size int64, opts ..
 		if !isDD && !strings.HasSuffix(base, ".bin") {
 			continue
 		}
-		if isDD {
-			data, err := readEntry(f, budget.limited, &budget.remaining)
-			if err != nil {
-				return nil, err
-			}
-			dd := &ISO11783_TaskData{}
-			if err := proto.Unmarshal(data, dd); err != nil {
-				return nil, fmt.Errorf("efdi: %s: %w", f.Name, err)
-			}
-			set.DeviceDescription = dd
-			continue
+		if !isDD {
+			entries++
 		}
-		src, err := newTimeLogSource(ctx, f.Name, func() (io.ReadCloser, error) { return f.Open() }, budget)
+		err := set.openEntry(ctx, f, isDD, budget)
+		if err != nil && !errors.Is(err, ErrSetTooLarge) && ctx.Err() == nil {
+			err = cfg.relax.skip(err, Warning{Kind: WarningSkippedEntry, File: f.Name})
+		}
 		if err != nil {
 			return nil, err
 		}
-		set.TimeLogs = append(set.TimeLogs, src)
+	}
+	if cfg.relax.relaxed() && entries > 0 && len(set.TimeLogs) == 0 {
+		return nil, cfg.relax.fail()
 	}
 	return set, nil
+}
+
+// openEntry reads the device description, or opens a time log, of the
+// zip entry f.
+func (s *TimeLogStream) openEntry(ctx context.Context, f *zip.File, isDD bool, budget *byteBudget) error {
+	if !isDD {
+		src, err := newTimeLogSource(ctx, f.Name, func() (io.ReadCloser, error) { return f.Open() }, budget)
+		if err != nil {
+			return err
+		}
+		s.TimeLogs = append(s.TimeLogs, src)
+		return nil
+	}
+	data, err := readEntry(f, budget.limited, &budget.remaining)
+	if err != nil {
+		return err
+	}
+	dd := &ISO11783_TaskData{}
+	if err := proto.Unmarshal(data, dd); err != nil {
+		return fmt.Errorf("efdi: %s: %w", f.Name, err)
+	}
+	s.DeviceDescription = dd
+	return nil
 }
 
 // NewTimeLogSource returns a time log for a TimeLogStream whose encoded

@@ -32,6 +32,8 @@ type ReadOption func(*readOptions)
 type readOptions struct {
 	maxXMLBytes    int64
 	maxBinaryBytes int64
+	relaxed        bool
+	warnings       *Warnings
 }
 
 // WithMaxXMLBytes limits the bytes that TASKDATA.XML, the external files and
@@ -89,6 +91,10 @@ type TaskDataSet struct {
 	// maxBinaryBytes limits each binary file decoded through the set, or is
 	// zero when there is no limit.
 	maxBinaryBytes int64
+	// relaxed drops attribute values that do not parse and reports them to
+	// warnings; see Relaxed.
+	relaxed  bool
+	warnings *Warnings
 }
 
 // ReadTaskDataSet reads the transfer set in fsys.
@@ -117,6 +123,7 @@ func ReadTaskDataSet(fsys fs.FS, opts ...ReadOption) (*TaskDataSet, error) {
 	if o.maxBinaryBytes > 0 {
 		s.maxBinaryBytes = o.maxBinaryBytes
 	}
+	s.relaxed, s.warnings = o.relaxed, o.warnings
 	if err := s.index(); err != nil {
 		return nil, err
 	}
@@ -449,7 +456,13 @@ func closerToRoot(a, b string) int {
 	return strings.Compare(a, b)
 }
 
+// decode decodes an XML file of the set, relaxed when the set is read
+// with Relaxed.
 func (s *TaskDataSet) decode(name string, v any) error {
+	return s.decodeWith(name, v, s.relaxed)
+}
+
+func (s *TaskDataSet) decodeWith(name string, v any, relaxed bool) error {
 	f, err := s.fsys.Open(name)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrReadingFile, err)
@@ -459,7 +472,11 @@ func (s *TaskDataSet) decode(name string, v any) error {
 	if s.budget >= 0 {
 		r = &budgetReader{r: f, remaining: &s.budget}
 	}
-	if err := NewXMLDecoder(r).Decode(v); err != nil {
+	d := NewXMLDecoder(r)
+	if relaxed {
+		defer relax(d, s.warnings, name)()
+	}
+	if err := d.Decode(v); err != nil {
 		if errors.Is(err, ErrSetTooLarge) {
 			return fmt.Errorf("%w: %s", err, name)
 		}
@@ -515,7 +532,7 @@ func (s *TaskDataSet) OpenTimeLog(ref *BinaryFileReference) (*TimeLogDecoder, er
 		return nil, fmt.Errorf("%w: %s.BIN", ErrMissingFile, ref.Name)
 	}
 	var raw timeLogHeaderXML
-	if err := s.decode(ref.HeaderPath, &raw); err != nil {
+	if err := s.decodeWith(ref.HeaderPath, &raw, false); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidTimeLogHeader, err)
 	}
 	header, err := newTimeLogHeader(&raw)

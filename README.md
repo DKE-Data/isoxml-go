@@ -40,6 +40,20 @@ for _, ref := range set.BinaryFiles() { // TLG and grid files, not decoded
 }
 ```
 
+`Relaxed(&warnings)` reads a set whose XML has attribute values that do not
+parse (`xs:decimal "abc"`, a byte of 300): such a value is dropped, as if the
+attribute were absent, and a `Warning` names the file, line, element and
+attribute. XML that is not well-formed and missing files still fail. A
+`Warnings` keeps the first `Max` warnings (default `DefaultMaxWarnings`, 100)
+and counts the rest. Without `Relaxed`, an attribute that does not parse fails
+the read.
+
+```go
+var warnings isoxml.Warnings
+set, err := isoxml.ReadTaskDataSetZip(file, size, isoxml.Relaxed(&warnings))
+// warnings.List(), warnings.Dropped()
+```
+
 ## Grids and geometry
 
 `TaskDataSet.ReadGrid` decodes a grid file of type 1 or 2, and the `Geometry`

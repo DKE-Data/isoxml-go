@@ -30,6 +30,27 @@ Every pull request that changes the library adds a line under
 
 ### Added
 
+- **efdi:** Relaxed mode for partially broken input. `Relaxed(&warnings)`
+  makes `FromTaskDataSet`, `StreamTaskDataSet`, `ReadTimeLogSetZip`,
+  `StreamTimeLogSetZip` and `TimeLogSet.Stream` (and the `ExportZip` and
+  `WriteISOXML` of a stream made with it) convert what can be read and skip
+  what the strict conversion fails on: broken records, value columns,
+  dangling references, device description elements and attributes out of
+  range, invalid protobuf entries, duplicate time log names (the first is
+  kept) and records that cannot be moved. Each skip adds a structured
+  `Warning` (kind, file, time log, record, element, error); `Warnings` keeps
+  the first `Max` (default `DefaultMaxWarnings`, 100) and counts the rest.
+  Input whose time logs are all unreadable fails with a `*WarningsError`
+  wrapping `ErrNoReadableTimeLog`. `StreamTaskDataSet` and `FromTaskDataSet`
+  take `...ReadOption`, `TimeLogSet.Stream` too (a method value of it now
+  has the type `func(...ReadOption) *TimeLogStream`), and
+  `TimeLogStream.SetOptions` relaxes a stream made from `NewTimeLogSource`.
+  Without the option nothing changes.
+- `Relaxed(&warnings)` for `ReadTaskDataSet`, `ReadTaskDataSetDir` and
+  `ReadTaskDataSetZip`: an attribute value that does not parse is dropped,
+  as if absent, and reported with its file, line, element and attribute,
+  instead of failing the read. `Warnings` is capped as in `efdi`.
+
 - **efdi:** Streaming conversions with bounded memory. `StreamTaskDataSet`
   (ISOXML) and `StreamTimeLogSetZip` (an EFDI zip from an `io.ReaderAt`)
   return a `TimeLogStream` that keeps the device description but not the

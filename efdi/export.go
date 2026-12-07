@@ -75,57 +75,29 @@ func (s *TimeLogSet) Export(opts ExportOptions) (*TimeLogSet, error) {
 // and fails where they fail, but reads the records one at a time. It
 // checks ctx before every RecordBatch records. On an error, part of the
 // zip may be written.
+//
+// A relaxed stream (see Relaxed) leaves out, with a warning, the second
+// and later time logs with the same name, and the records that have no
+// start or whose moved start is out of range when ReplaceTime moves them.
+// When it leaves out every record it would move, it fails with
+// ErrNoReadableTimeLog.
 func (s *TimeLogStream) ExportZip(ctx context.Context, w io.Writer, opts ExportOptions) error {
 	plan, err := s.exportPlan(opts)
 	if err != nil {
+		return err
+	}
+	if err := plan.dropDuplicateNames(); err != nil {
 		return err
 	}
 	if err := plan.checkNames(ctx); err != nil {
 		return err
 	}
 	zw := zip.NewWriter(w)
-	if plan.deviceDescription != nil {
-		if err := writeEntry(zw, DeviceDescriptionName, plan.deviceDescription); err != nil {
-			return err
-		}
-	}
-	var (
-		entry *timeLogWriter
-		name  string
-	)
-	finish := func() error {
-		if entry == nil {
-			return nil
-		}
-		if err := entry.close(); err != nil {
-			return fmt.Errorf("efdi: %s: %w", name, err)
-		}
-		return nil
-	}
-	err = plan.run(ctx, func(n string, head *TimeLog) error {
-		if err := finish(); err != nil {
-			return err
-		}
-		name = n
-		ew, err := zw.Create(name)
-		if err == nil {
-			entry, err = newTimeLogWriter(ew, head)
-		}
-		if err != nil {
-			return fmt.Errorf("efdi: %s: %w", name, err)
-		}
-		return nil
-	}, func(t *Time) error {
-		if err := entry.write(t); err != nil {
-			return fmt.Errorf("efdi: %s: %w", name, err)
-		}
-		return nil
-	})
-	if err == nil {
-		err = finish()
-	}
-	if err != nil {
+	if err := plan.writeEntries(ctx, zw); err != nil {
 		return err
+	}
+	if plan.skipped > 0 && plan.moved == 0 {
+		return plan.relax.fail()
 	}
 	if err := zw.Close(); err != nil {
 		return fmt.Errorf("efdi: writing zip: %w", err)
@@ -140,6 +112,10 @@ type exportPlan struct {
 	items             []exportItem
 	// replace is where the first moved record starts; nil moves none.
 	replace *timestamppb.Timestamp
+	// relax, when set, skips what cannot be exported; skipped and moved
+	// count the records it skipped and moved.
+	relax          *relaxer
+	skipped, moved int
 }
 
 type exportItem struct {
@@ -151,7 +127,7 @@ type exportItem struct {
 }
 
 func (s *TimeLogStream) exportPlan(opts ExportOptions) (*exportPlan, error) {
-	plan := &exportPlan{deviceDescription: s.DeviceDescription}
+	plan := &exportPlan{deviceDescription: s.DeviceDescription, relax: s.relax}
 	skip := max(opts.Skip, 0)
 	if opts.ReplaceTime == nil && opts.TimeLog == "" {
 		for _, src := range s.TimeLogs {
@@ -203,6 +179,32 @@ func (p *exportPlan) checkNames(ctx context.Context) error {
 	return err
 }
 
+// dropDuplicateNames leaves out, in relaxed mode, the items whose name an
+// earlier item has, with a warning.
+func (p *exportPlan) dropDuplicateNames() error {
+	if !p.relax.relaxed() {
+		return nil
+	}
+	names := map[string]bool{}
+	if p.deviceDescription != nil {
+		names[DeviceDescriptionName] = true
+	}
+	kept := p.items[:0]
+	for _, it := range p.items {
+		if names[it.name] {
+			err := fmt.Errorf("%w: %s", ErrDuplicateTimeLog, it.name)
+			if err := p.relax.skip(err, Warning{Kind: WarningSkippedTimeLog, File: it.name, TimeLog: it.src.Filename()}); err != nil {
+				return err
+			}
+			continue
+		}
+		names[it.name] = true
+		kept = append(kept, it)
+	}
+	p.items = kept
+	return nil
+}
+
 func (p *exportPlan) duplicateName() error {
 	names := map[string]bool{}
 	if p.deviceDescription != nil {
@@ -240,7 +242,7 @@ func (p *exportPlan) run(ctx context.Context, begin func(name string, head *Time
 			continue
 		}
 		var err error
-		if replace, err = it.move(ctx, replace, record); err != nil {
+		if replace, err = p.move(ctx, &it, replace, record); err != nil {
 			return err
 		}
 	}
@@ -250,8 +252,9 @@ func (p *exportPlan) run(ctx context.Context, begin func(name string, head *Time
 // move calls record with the records of the item after its skip, moved
 // so that the first starts at start and the others keep their distance to
 // it, and returns the start of the last, or
-// start when it moves none.
-func (it *exportItem) move(ctx context.Context, start *timestamppb.Timestamp, record func(*Time) error) (
+// start when it moves none. In relaxed mode, it skips a record that has
+// no start or whose moved start is out of range.
+func (p *exportPlan) move(ctx context.Context, it *exportItem, start *timestamppb.Timestamp, record func(*Time) error) (
 	*timestamppb.Timestamp, error) {
 	var (
 		i           int
@@ -262,27 +265,47 @@ func (it *exportItem) move(ctx context.Context, start *timestamppb.Timestamp, re
 		if i <= it.skip {
 			return nil
 		}
-		if t.GetStart() == nil {
-			return fmt.Errorf("%w: %s: record %d has no start", ErrInvalidTimeLog, it.src.Filename(), i)
+		at, err := moveRecord(t, start, first, it.src.Filename(), i)
+		if err != nil {
+			w := Warning{Kind: WarningSkippedRecord, File: it.name, TimeLog: it.src.Filename(), Record: i}
+			if err := p.relax.skip(err, w); err != nil {
+				return err
+			}
+			p.skipped++
+			return nil
 		}
 		if first == nil {
 			first = t.GetStart()
-		}
-		at, err := addTimestamp(start, t.GetStart(), first)
-		if err != nil {
-			return fmt.Errorf("%s: record %d: %w", it.src.Filename(), i, err)
 		}
 		if !it.src.owned {
 			t = proto.CloneOf(t)
 		}
 		t.Start = at
 		last = at
+		p.moved++
 		return record(t)
 	})
 	if last == nil {
 		last = start
 	}
 	return last, err
+}
+
+// moveRecord returns the start of t, the ith record of the time log name,
+// moved by start - first, or by nothing when first is nil: t is the first
+// record moved.
+func moveRecord(t *Time, start, first *timestamppb.Timestamp, name string, i int) (*timestamppb.Timestamp, error) {
+	if t.GetStart() == nil {
+		return nil, fmt.Errorf("%w: %s: record %d has no start", ErrInvalidTimeLog, name, i)
+	}
+	if first == nil {
+		first = t.GetStart()
+	}
+	at, err := addTimestamp(start, t.GetStart(), first)
+	if err != nil {
+		return nil, fmt.Errorf("%s: record %d: %w", name, i, err)
+	}
+	return at, nil
 }
 
 // nanosPerSecond carries nanoseconds into seconds.
@@ -319,4 +342,50 @@ func normalize(s, n int64) (sec, nanos int64) {
 		sec--
 	}
 	return sec, nanos
+}
+
+// writeEntries writes the device description and the time logs of the
+// plan to zw.
+func (p *exportPlan) writeEntries(ctx context.Context, zw *zip.Writer) error {
+	if p.deviceDescription != nil {
+		if err := writeEntry(zw, DeviceDescriptionName, p.deviceDescription); err != nil {
+			return err
+		}
+	}
+	var (
+		entry *timeLogWriter
+		name  string
+	)
+	finish := func() error {
+		if entry == nil {
+			return nil
+		}
+		if err := entry.close(); err != nil {
+			return fmt.Errorf("efdi: %s: %w", name, err)
+		}
+		return nil
+	}
+	err := p.run(ctx, func(n string, head *TimeLog) error {
+		if err := finish(); err != nil {
+			return err
+		}
+		name = n
+		ew, err := zw.Create(name)
+		if err == nil {
+			entry, err = newTimeLogWriter(ew, head)
+		}
+		if err != nil {
+			return fmt.Errorf("efdi: %s: %w", name, err)
+		}
+		return nil
+	}, func(t *Time) error {
+		if err := entry.write(t); err != nil {
+			return fmt.Errorf("efdi: %s: %w", name, err)
+		}
+		return nil
+	})
+	if err == nil {
+		err = finish()
+	}
+	return err
 }

@@ -2,12 +2,17 @@ package efdi_test
 
 import (
 	"archive/zip"
+	"bufio"
+	"encoding/binary"
+	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -161,4 +166,121 @@ func uncompressedTimeLogBytes(t *testing.T, r io.ReaderAt, size int64, ext strin
 		}
 	}
 	return n
+}
+
+// TestStream_BoundedMemoryRelaxed converts, in relaxed mode, a generated
+// ISOXML zip with at least 200 MiB of binary time logs of which every
+// tenth record is broken, exporting it with ReplaceTime so that the second
+// half of the records lies beyond the time logs' 65535 days, and the
+// result back to ISOXML. Both directions skip millions of records with a
+// warning each, keep DefaultMaxWarnings of them, and stay under
+// memoryPeakBound.
+func TestStream_BoundedMemoryRelaxed(t *testing.T) {
+	if testing.Short() || raceEnabled {
+		t.Skip("converts 200 MiB; runs without -short and without -race")
+	}
+	dir := t.TempDir()
+	recordSize := 6 + 8 + 1 + memoryValues*5
+	records := memoryTimeLogBytes/memoryTimeLogs/recordSize + 1
+	isoxmlZip, isoxmlSize := writeBrokenLargeZip(t, filepath.Join(dir, "broken.isoxml.zip"), records)
+	require.GreaterOrEqual(t, uncompressedTimeLogBytes(t, isoxmlZip, isoxmlSize, ".BIN"), uint64(memoryTimeLogBytes))
+
+	// The records span about 4 × records seconds; half of them are moved
+	// beyond the last day a time log can hold.
+	lastDay := time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, math.MaxUint16+1)
+	replace := lastDay.Add(-time.Duration(memoryTimeLogs*records/2) * time.Second)
+	efdiPath := filepath.Join(dir, "broken.efdi.zip")
+	var toEFDI efdi.Warnings
+	peak := peakLiveHeap(t, func() {
+		set, err := isoxml.ReadTaskDataSetZip(isoxmlZip, isoxmlSize)
+		require.NoError(t, err)
+		stream, err := efdi.StreamTaskDataSet(t.Context(), set, time.UTC, efdi.Relaxed(&toEFDI))
+		require.NoError(t, err)
+		out, err := os.Create(efdiPath)
+		require.NoError(t, err)
+		defer out.Close()
+		require.NoError(t, stream.ExportZip(t.Context(), out, efdi.ExportOptions{ReplaceTime: &replace}))
+		require.NoError(t, out.Close())
+	})
+	t.Logf("ISOXML to EFDI, relaxed: peak live heap %.1f MiB, %d warnings", float64(peak)/(1<<20), toEFDI.Len())
+	assert.Less(t, peak, uint64(memoryPeakBound), "peak live heap of the relaxed ISOXML to EFDI conversion")
+	assert.Equal(t, memoryTimeLogs*((records+9)/10), toEFDI.Len(), "every tenth record")
+	assert.Len(t, toEFDI.List(), efdi.DefaultMaxWarnings)
+
+	in, err := os.Open(efdiPath)
+	require.NoError(t, err)
+	defer in.Close()
+	info, err := in.Stat()
+	require.NoError(t, err)
+	var toISOXML efdi.Warnings
+	peak = peakLiveHeap(t, func() {
+		stream, err := efdi.StreamTimeLogSetZip(t.Context(), in, info.Size(), efdi.Relaxed(&toISOXML))
+		require.NoError(t, err)
+		require.NoError(t, stream.WriteISOXMLZip(t.Context(), io.Discard))
+	})
+	t.Logf("EFDI to ISOXML, relaxed: peak live heap %.1f MiB, %d warnings", float64(peak)/(1<<20), toISOXML.Len())
+	assert.Less(t, peak, uint64(memoryPeakBound), "peak live heap of the relaxed EFDI to ISOXML conversion")
+	assert.Greater(t, toISOXML.Len(), records, "the records beyond the last day")
+	assert.Len(t, toISOXML.List(), efdi.DefaultMaxWarnings)
+}
+
+// writeBrokenLargeZip writes a set like writeLargeZip's whose every tenth
+// record has a value index that the header lacks. It writes the binary
+// files byte by byte, as the encoder refuses such records.
+func writeBrokenLargeZip(t *testing.T, path string, records int) (f *os.File, size int64) {
+	t.Helper()
+	f, err := os.Create(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	zw := zip.NewWriter(f)
+	header := largeHeader(t, memoryValues)
+	var hx strings.Builder
+	hx.WriteString(`<TIM A="" D="4"><PTN A="" B=""/>`)
+	for i := range header.DataLogValues {
+		fmt.Fprintf(&hx, `<DLV A="%04X" B="" C="DET1"/>`, header.DDIs[i])
+	}
+	hx.WriteString(`</TIM>`)
+	var tlgs strings.Builder
+	start := time.Date(2026, 6, 1, 6, 0, 0, 0, time.UTC)
+	days := uint16(start.Sub(time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)).Hours() / 24)
+	for l := range memoryTimeLogs {
+		name := fmt.Sprintf("TLG%05d", l+1)
+		fmt.Fprintf(&tlgs, `<TLG A="%s" C="1"/>`, name)
+		w, err := zw.Create(name + ".XML")
+		require.NoError(t, err)
+		_, err = io.WriteString(w, hx.String())
+		require.NoError(t, err)
+		w, err = zw.Create(name + ".BIN")
+		require.NoError(t, err)
+		bw := bufio.NewWriter(w)
+		rec := make([]byte, 0, 64)
+		le := binary.LittleEndian
+		for i := range records {
+			ms := uint32(6*3600*1000 + i*1000)
+			rec = le.AppendUint32(rec[:0], ms%(24*3600*1000))
+			rec = le.AppendUint16(rec, days+uint16(ms/(24*3600*1000)))
+			rec = le.AppendUint32(rec, uint32(int32(52e7)))
+			rec = le.AppendUint32(rec, uint32(int32(8e7)))
+			rec = append(rec, byte(memoryValues))
+			for v := range memoryValues {
+				index := byte(v)
+				if i%10 == 0 && v == 0 {
+					index = memoryValues + 5
+				}
+				rec = append(rec, index)
+				rec = le.AppendUint32(rec, uint32(i*(v+1)%100_000))
+			}
+			_, err := bw.Write(rec)
+			require.NoError(t, err)
+		}
+		require.NoError(t, bw.Flush())
+	}
+	w, err := zw.Create("TASKDATA.XML")
+	require.NoError(t, err)
+	_, err = fmt.Fprintf(w, largeTaskData, tlgs.String())
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	size, err = f.Seek(0, io.SeekCurrent)
+	require.NoError(t, err)
+	return f, size
 }

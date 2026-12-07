@@ -76,7 +76,7 @@ func TestConvert_OutputsUnchanged(t *testing.T) {
 // streamOutputs converts a case with the streaming functions and returns
 // the EFDI zip as out.zip, or the files of the ISOXML set by upper-case
 // name.
-func streamOutputs(t *testing.T, dir string, c *convertCase) (map[string][]byte, error) {
+func streamOutputs(t *testing.T, dir string, c *convertCase, read ...efdi.ReadOption) (map[string][]byte, error) {
 	t.Helper()
 	input := filepath.Join(dir, c.Input)
 	ctx := t.Context()
@@ -87,11 +87,11 @@ func streamOutputs(t *testing.T, dir string, c *convertCase) (map[string][]byte,
 	if c.Convert == "isoxml-to-efdi" || c.InputType == "isoxml" {
 		loc, lerr := time.LoadLocation(c.TimeZone)
 		require.NoError(t, lerr)
-		stream, err = efdi.StreamTaskDataSet(ctx, readTaskDataSet(t, input), loc)
+		stream, err = efdi.StreamTaskDataSet(ctx, readTaskDataSet(t, input), loc, read...)
 	} else {
 		data, rerr := os.ReadFile(input)
 		require.NoError(t, rerr)
-		stream, err = efdi.StreamTimeLogSetZip(ctx, bytes.NewReader(data), int64(len(data)))
+		stream, err = efdi.StreamTimeLogSetZip(ctx, bytes.NewReader(data), int64(len(data)), read...)
 	}
 	if err != nil {
 		return nil, err

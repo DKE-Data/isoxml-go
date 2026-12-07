@@ -21,6 +21,8 @@ type layoutDecoder struct {
 	r      *bufio.Reader
 	closer io.Closer
 	offset int64
+	// ended is set after a truncated record: the file ends inside it.
+	ended bool
 }
 
 // openLayoutDecoder opens the binary file of a time log of the set.
@@ -46,14 +48,37 @@ func (d *layoutDecoder) Header() *isoxml.TimeLogHeader {
 }
 
 // Next returns the next record with its offset in the file, or io.EOF
-// after the last one.
+// after the last one. A record with a value index the header lacks is
+// read to the end its value count gives, so that the next record follows
+// it.
+// A truncated record is the last.
 func (d *layoutDecoder) Next() (*isoxml.TimeLogRecord, error) {
+	if d.ended {
+		return nil, io.EOF
+	}
+	// The value count follows the time and the position; a peek that ends
+	// early means a truncated record, which the decoder reports.
+	prefix := recordSize(d.header.Logged, 0)
+	count := -1
+	if head, err := d.r.Peek(int(prefix)); err == nil {
+		count = int(head[prefix-1]) // copied: reading may move the buffer.
+	}
 	rec, err := isoxml.NewTimeLogDecoder(d.header, d.r).Next()
 	if err != nil {
 		return nil, err //nolint:wrapcheck // io.EOF and the decoder's errors pass through.
 	}
+	d.ended = rec.Issue == isoxml.TimeLogIssueTruncated
 	rec.Offset = d.offset
-	d.offset += recordSize(d.header.Logged, len(rec.Values))
+	size := recordSize(d.header.Logged, len(rec.Values))
+	if rec.Issue == isoxml.TimeLogIssueValueIndex && count > len(rec.Values) {
+		// The decoder stops at the value index the header lacks; the
+		// record goes on to its value count.
+		size = recordSize(d.header.Logged, count)
+		if _, err := d.r.Discard((count - len(rec.Values) - 1) * recordValueSize); err != nil {
+			d.ended = true
+		}
+	}
+	d.offset += size
 	return rec, nil
 }
 
