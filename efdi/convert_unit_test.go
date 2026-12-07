@@ -237,13 +237,15 @@ func TestExport_NegativeSkipCountsAsZero(t *testing.T) {
 	assert.True(t, at.Equal(got.TimeLogs[0].TimeLog.GetTime()[0].GetStart().AsTime()))
 }
 
-func TestWriteISOXML_RejectsWhatJavaCannotWrite(t *testing.T) {
+func TestWriteISOXML_RejectsInvalidDeviceDescriptions(t *testing.T) {
 	valid := func() *efdi.Device {
 		return &efdi.Device{
 			DeviceId: &efdi.UID{Number: 1}, ClientName: make([]byte, 8), DeviceLocalizationLabel: make([]byte, 7),
 			DeviceValuePresentation: []*efdi.DeviceValuePresentation{{DeviceValuePresentationObjectId: 1, Scale: 1}},
 			DeviceProcessData:       []*efdi.DeviceProcessData{{DeviceProcessDataObjectId: 2, DeviceProcessDataDdi: 1}},
-			DeviceElement:           []*efdi.DeviceElement{{DeviceElementObjectId: 3, DeviceElementType: efdi.DeviceElement_C_DEVICE}},
+			DeviceElement: []*efdi.DeviceElement{
+				{DeviceElementId: &efdi.UID{Number: 1}, DeviceElementObjectId: 3, DeviceElementType: efdi.DeviceElement_C_DEVICE},
+			},
 		}
 	}
 	cases := map[string]func(d *efdi.Device){
@@ -367,7 +369,7 @@ func TestWriteISOXML_TimeLogLimits(t *testing.T) {
 	ok := &efdi.Time{Start: timestamppb.New(time.Unix(1_700_000_000, 0)), PositionStart: &efdi.Position{PositionNorth: 50}}
 
 	_, err := write(ok, &efdi.Time{Start: &timestamppb.Timestamp{Seconds: 1e17}})
-	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog, "Java ends the binary file before a time outside Instant's range")
+	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog, "a time beyond the days a binary file counts")
 
 	_, err = write(&efdi.Time{Start: ok.GetStart(), PositionStart: &efdi.Position{PositionNorth: 1000}})
 	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
@@ -378,9 +380,6 @@ func TestWriteISOXML_TimeLogLimits(t *testing.T) {
 	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
 	require.NotErrorIs(t, err, efdi.ErrInvalidDeviceDescription)
 
-	// Java's LocalDate.ofEpochDay fails on this day, before it adds the task.
-	files, err := write(&efdi.Time{Start: &timestamppb.Timestamp{Seconds: 365_242_000_000 * 86400}})
-	require.NoError(t, err)
-	assert.Len(t, files, 1, "only TASKDATA.XML")
-	assert.NotContains(t, string(files["TASKDATA.XML"]), "<TSK")
+	_, err = write(&efdi.Time{Start: &timestamppb.Timestamp{Seconds: 365_242_000_000 * 86400}})
+	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
 }

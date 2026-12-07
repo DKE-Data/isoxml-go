@@ -292,6 +292,9 @@ func startOf(t *Time) *timestamppb.Timestamp {
 	return &timestamppb.Timestamp{}
 }
 
+// nanosPerSecond carries nanoseconds into seconds.
+const nanosPerSecond = 1e9
+
 // maxDurationSeconds is the range of a google.protobuf.Duration.
 const maxDurationSeconds = 315_576_000_000
 
