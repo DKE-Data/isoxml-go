@@ -1,8 +1,11 @@
 package efdi
 
 import (
+	"archive/zip"
 	"cmp"
+	"context"
 	"fmt"
+	"io"
 	"slices"
 	"time"
 
@@ -44,70 +47,240 @@ type ExportOptions struct {
 // start, ReplaceTime or a moved start outside the range of a
 // google.protobuf.Timestamp, or a distance beyond ±10000 years, fails with
 // ErrInvalidTimeLog.
+//
+// The result shares the records that it does not move with s.
+// TimeLogStream.ExportZip writes the same zip without holding the records.
 func (s *TimeLogSet) Export(opts ExportOptions) (*TimeLogSet, error) {
 	if opts.ReplaceTime == nil && opts.TimeLog == "" {
 		return s, nil
 	}
-	if s.DeviceDescription == nil {
-		return nil, ErrNoDeviceDescription
+	plan, err := s.Stream().exportPlan(opts)
+	if err != nil {
+		return nil, err
 	}
-	var logs []*TimeLog
-	if opts.TimeLog == "" {
-		for _, f := range s.TimeLogs {
-			logs = append(logs, f.TimeLog)
-		}
-		if len(logs) == 0 {
-			return nil, ErrNoTimeLog
-		}
-		slices.SortStableFunc(logs, func(a, b *TimeLog) int { return cmp.Compare(a.GetFilename(), b.GetFilename()) })
-	} else {
-		i := slices.IndexFunc(s.TimeLogs, func(f *TimeLogFile) bool { return f.Name == opts.TimeLog })
-		if i < 0 {
-			return nil, fmt.Errorf("%w: %s", ErrTimeLogNotFound, opts.TimeLog)
-		}
-		logs = append(logs, s.TimeLogs[i].TimeLog)
-	}
-
-	out := &TimeLogSet{DeviceDescription: s.DeviceDescription}
-	skip := max(opts.Skip, 0)
-	var replace *timestamppb.Timestamp
-	if opts.ReplaceTime != nil {
-		replace = timestamppb.New(*opts.ReplaceTime)
-		if err := replace.CheckValid(); err != nil {
-			return nil, fmt.Errorf("%w: ReplaceTime: %w", ErrInvalidTimeLog, err)
-		}
-	}
-	for _, log := range logs {
-		if skip < len(log.GetTime()) {
-			if replace != nil {
-				var err error
-				if log, err = moveTimeLog(log, skip, replace); err != nil {
-					return nil, err
-				}
-				replace = log.GetTime()[len(log.GetTime())-1].GetStart()
-			}
-			out.TimeLogs = append(out.TimeLogs, &TimeLogFile{Name: log.GetFilename() + ".bin", TimeLog: log})
-		}
-		skip = max(skip-len(log.GetTime()), 0)
+	out := &TimeLogSet{DeviceDescription: plan.deviceDescription}
+	var current *TimeLog
+	err = plan.run(context.Background(), func(name string, head *TimeLog) error {
+		current = headOf(head)
+		out.TimeLogs = append(out.TimeLogs, &TimeLogFile{Name: name, TimeLog: current})
+		return nil
+	}, func(t *Time) error {
+		current.Time = append(current.Time, t)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
 
-// moveTimeLog returns the records of log from index skip on, moved so that
-// the first starts at start, as IO-Tool's SimulatorUtils.replaceTime does.
-func moveTimeLog(log *TimeLog, skip int, start *timestamppb.Timestamp) (*TimeLog, error) {
-	first := startOf(log.GetTime()[skip])
-	moved := &TimeLog{Filename: log.GetFilename()}
-	for _, t := range log.GetTime()[skip:] {
+// ExportZip writes the zip that Export with opts and then WriteZip write,
+// and fails where they fail, but reads the records one at a time. It
+// checks ctx before every RecordBatch records. On an error, part of the
+// zip may be written.
+func (s *TimeLogStream) ExportZip(ctx context.Context, w io.Writer, opts ExportOptions) error {
+	plan, err := s.exportPlan(opts)
+	if err != nil {
+		return err
+	}
+	if err := plan.checkNames(ctx); err != nil {
+		return err
+	}
+	zw := zip.NewWriter(w)
+	if plan.deviceDescription != nil {
+		if err := writeEntry(zw, DeviceDescriptionName, plan.deviceDescription); err != nil {
+			return err
+		}
+	}
+	var (
+		entry *timeLogWriter
+		name  string
+	)
+	finish := func() error {
+		if entry == nil {
+			return nil
+		}
+		if err := entry.close(); err != nil {
+			return fmt.Errorf("efdi: %s: %w", name, err)
+		}
+		return nil
+	}
+	err = plan.run(ctx, func(n string, head *TimeLog) error {
+		if err := finish(); err != nil {
+			return err
+		}
+		name = n
+		ew, err := zw.Create(name)
+		if err == nil {
+			entry, err = newTimeLogWriter(ew, head)
+		}
+		if err != nil {
+			return fmt.Errorf("efdi: %s: %w", name, err)
+		}
+		return nil
+	}, func(t *Time) error {
+		if err := entry.write(t); err != nil {
+			return fmt.Errorf("efdi: %s: %w", name, err)
+		}
+		return nil
+	})
+	if err == nil {
+		err = finish()
+	}
+	if err != nil {
+		return err
+	}
+	if err := zw.Close(); err != nil {
+		return fmt.Errorf("efdi: writing zip: %w", err)
+	}
+	return nil
+}
+
+// exportPlan is what an export writes: the device description, and the
+// time logs with their names and the records to skip and move.
+type exportPlan struct {
+	deviceDescription *ISO11783_TaskData
+	items             []exportItem
+	// replace is where the first moved record starts; nil moves none.
+	replace *timestamppb.Timestamp
+}
+
+type exportItem struct {
+	src  *TimeLogSource
+	name string
+	head *TimeLog
+	// skip is the number of records left out before the moved ones.
+	skip int
+}
+
+func (s *TimeLogStream) exportPlan(opts ExportOptions) (*exportPlan, error) {
+	plan := &exportPlan{deviceDescription: s.DeviceDescription}
+	if opts.ReplaceTime == nil && opts.TimeLog == "" {
+		for _, src := range s.TimeLogs {
+			plan.items = append(plan.items, exportItem{src: src, name: src.Name, head: src.head})
+		}
+		return plan, nil
+	}
+	if s.DeviceDescription == nil {
+		return nil, ErrNoDeviceDescription
+	}
+	var logs []*TimeLogSource
+	if opts.TimeLog == "" {
+		logs = slices.Clone(s.TimeLogs)
+		if len(logs) == 0 {
+			return nil, ErrNoTimeLog
+		}
+		slices.SortStableFunc(logs, func(a, b *TimeLogSource) int { return cmp.Compare(a.Filename(), b.Filename()) })
+	} else {
+		i := slices.IndexFunc(s.TimeLogs, func(src *TimeLogSource) bool { return src.Name == opts.TimeLog })
+		if i < 0 {
+			return nil, fmt.Errorf("%w: %s", ErrTimeLogNotFound, opts.TimeLog)
+		}
+		logs = append(logs, s.TimeLogs[i])
+	}
+	if opts.ReplaceTime != nil {
+		plan.replace = timestamppb.New(*opts.ReplaceTime)
+		if err := plan.replace.CheckValid(); err != nil {
+			return nil, fmt.Errorf("%w: ReplaceTime: %w", ErrInvalidTimeLog, err)
+		}
+	}
+	skip := max(opts.Skip, 0)
+	for _, src := range logs {
+		n := src.Len()
+		if skip < n {
+			it := exportItem{src: src, name: src.Filename() + ".bin", head: src.head}
+			if plan.replace != nil {
+				it.head = &TimeLog{Filename: src.Filename()}
+				it.skip = skip
+				n -= skip
+			}
+			plan.items = append(plan.items, it)
+		}
+		skip = max(skip-n, 0)
+	}
+	return plan, nil
+}
+
+// checkNames fails with ErrDuplicateTimeLog where two entries of the zip
+// would have the same name, as WriteZip does. Export, which moves the
+// records before WriteZip checks the names, reports an invalid time first,
+// so checkNames then moves them without writing.
+func (p *exportPlan) checkNames(ctx context.Context) error {
+	err := p.duplicateName()
+	if err == nil || p.replace == nil {
+		return err
+	}
+	if merr := p.run(ctx, func(string, *TimeLog) error { return nil }, func(*Time) error { return nil }); merr != nil {
+		return merr
+	}
+	return err
+}
+
+func (p *exportPlan) duplicateName() error {
+	names := map[string]bool{}
+	if p.deviceDescription != nil {
+		names[DeviceDescriptionName] = true
+	}
+	for _, it := range p.items {
+		if names[it.name] {
+			return fmt.Errorf("%w: %s", ErrDuplicateTimeLog, it.name)
+		}
+		names[it.name] = true
+	}
+	return nil
+}
+
+// run calls begin for each time log of the plan and then record with each
+// of its records, moved where the plan moves them.
+func (p *exportPlan) run(ctx context.Context, begin func(name string, head *TimeLog) error, record func(*Time) error) error {
+	replace := p.replace
+	for _, it := range p.items {
+		if err := begin(it.name, it.head); err != nil {
+			return err
+		}
+		if replace == nil {
+			if err := it.src.eachRecord(ctx, record); err != nil {
+				return err
+			}
+			continue
+		}
+		var err error
+		if replace, err = it.move(ctx, replace, record); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// move calls record with the records of the item after its skip, moved
+// so that the first starts at start, as IO-Tool's
+// SimulatorUtils.replaceTime does, and returns the start of the last.
+func (it *exportItem) move(ctx context.Context, start *timestamppb.Timestamp, record func(*Time) error) (
+	*timestamppb.Timestamp, error) {
+	var (
+		i           int
+		first, last *timestamppb.Timestamp
+	)
+	err := it.src.eachRecord(ctx, func(t *Time) error {
+		i++
+		if i <= it.skip {
+			return nil
+		}
+		if first == nil {
+			first = startOf(t)
+		}
 		at, err := addTimestamp(start, startOf(t), first)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", log.GetFilename(), err)
+			return fmt.Errorf("%s: %w", it.src.Filename(), err)
 		}
-		c := proto.CloneOf(t)
-		c.Start = at
-		moved.Time = append(moved.Time, c)
-	}
-	return moved, nil
+		if !it.src.owned {
+			t = proto.CloneOf(t)
+		}
+		t.Start = at
+		last = at
+		return record(t)
+	})
+	return last, err
 }
 
 // startOf returns the start of t, the zero Timestamp when it has none, as

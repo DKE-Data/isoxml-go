@@ -80,6 +80,7 @@ func runConvertCases(t *testing.T, dir string) {
 	for i := range cases {
 		c := &cases[i]
 		t.Run(c.Convert+"/"+c.Name, func(t *testing.T) {
+			assertStreamMatchesMemory(t, dir, c)
 			switch c.Convert {
 			case "isoxml-to-efdi":
 				got, err := isoxmlToEFDI(t, filepath.Join(dir, c.Input), c.TimeZone)
@@ -125,13 +126,7 @@ func assertExport(t *testing.T, dir string, c *convertCase) {
 	default:
 		t.Fatalf("unknown input type %q", c.InputType)
 	}
-	opts := efdi.ExportOptions{TimeLog: c.TimeLog, Skip: c.Skip}
-	if c.ReplaceTime != "" {
-		at, err := time.Parse(time.RFC3339Nano, c.ReplaceTime)
-		require.NoError(t, err)
-		opts.ReplaceTime = &at
-	}
-	got, err := set.Export(opts)
+	got, err := set.Export(exportOptions(t, c))
 	if c.JavaFails {
 		require.Error(t, err)
 		return
@@ -143,25 +138,41 @@ func assertExport(t *testing.T, dir string, c *convertCase) {
 	assertSetsEqual(t, readEFDI(t, filepath.Join(dir, c.Golden)), roundTrip(t, got), ordered, nil)
 }
 
+func exportOptions(t *testing.T, c *convertCase) efdi.ExportOptions {
+	t.Helper()
+	opts := efdi.ExportOptions{TimeLog: c.TimeLog, Skip: c.Skip}
+	if c.ReplaceTime != "" {
+		at, err := time.Parse(time.RFC3339Nano, c.ReplaceTime)
+		require.NoError(t, err)
+		opts.ReplaceTime = &at
+	}
+	return opts
+}
+
 func isoxmlToEFDI(t *testing.T, input, zone string) (*efdi.TimeLogSet, error) {
 	t.Helper()
 	loc, err := time.LoadLocation(zone)
 	require.NoError(t, err)
-	var set *isoxml.TaskDataSet
-	if info, err := os.Stat(input); err == nil && info.IsDir() {
-		set, err = isoxml.ReadTaskDataSetDir(input)
-		require.NoError(t, err)
-	} else {
-		data, err := os.ReadFile(input)
-		require.NoError(t, err)
-		set, err = isoxml.ReadTaskDataSetZip(bytes.NewReader(data), int64(len(data)))
-		require.NoError(t, err)
-	}
-	got, err := efdi.FromTaskDataSet(set, loc)
+	got, err := efdi.FromTaskDataSet(readTaskDataSet(t, input), loc)
 	if err != nil {
 		return nil, err
 	}
 	return roundTrip(t, got), nil
+}
+
+// readTaskDataSet reads an ISOXML transfer set from a zip or a directory.
+func readTaskDataSet(t *testing.T, input string) *isoxml.TaskDataSet {
+	t.Helper()
+	if info, err := os.Stat(input); err == nil && info.IsDir() {
+		set, err := isoxml.ReadTaskDataSetDir(input)
+		require.NoError(t, err)
+		return set
+	}
+	data, err := os.ReadFile(input)
+	require.NoError(t, err)
+	set, err := isoxml.ReadTaskDataSetZip(bytes.NewReader(data), int64(len(data)))
+	require.NoError(t, err)
+	return set
 }
 
 // roundTrip writes the set as a zip and reads it back, so that the test

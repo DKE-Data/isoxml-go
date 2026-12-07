@@ -20,6 +20,15 @@ must convert more records, and Java's must be Go's first ones. A case with
 `javaFails` checks that Go returns an error where Java writes no usable
 output.
 
+`outputs.sha256` freezes Go's own output of every case byte for byte: the
+SHA-256 of each EFDI zip, of each file of each ISOXML set and of each error
+message, as `shasum -a 256` prints them. The in-memory conversions wrote
+them before the conversions streamed (commit `754e8fe`), and
+`TestConvert_OutputsUnchanged` checks the streaming conversions against
+them. A change that means to change an output rewrites the file with
+`go test -run TestConvert_OutputsUnchanged -update-outputs` and explains
+the difference.
+
 ## Inputs
 
 All inputs are invented or already published in this repository:
