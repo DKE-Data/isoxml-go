@@ -53,6 +53,7 @@ func TestFromTaskDataSet_CarriesProcessDataProperty(t *testing.T) {
 
 func TestFromTaskDataSet_DeviceValuesKeepTheirWidth(t *testing.T) {
 	cases := map[string]string{
+		"DET type not a number":   `<DET A="DET2" B="2" C="x" E="0" F="0"/>`,
 		"DPD DDI not hexadecimal": `<DPD A="2" B="XYZ" C="0" D="8"/>`,
 		"DPD DDI above FFFF":      `<DPD A="2" B="10000" C="0" D="8"/>`,
 		"DPT value beyond int32":  `<DPT A="2" B="0001" C="3000000000"/>`,
@@ -62,6 +63,20 @@ func TestFromTaskDataSet_DeviceValuesKeepTheirWidth(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fsys := withTaskData(t, unitFS(t, oneDLVHeader), unitDET1, unitDET1+element)
 			_, err := fromFS(t, fsys)
+			require.ErrorIs(t, err, efdi.ErrInvalidDeviceDescription)
+		})
+	}
+
+	attrs := map[string][2]string{
+		"VersionMinor":       {`VersionMinor="3"`, `VersionMinor="x"`},
+		"DataTransferOrigin": {`DataTransferOrigin="1"`, `DataTransferOrigin="300"`},
+		"client NAME":        {`D="A00086000DF95501"`, `D="A00086000DF9550"`},
+	}
+	_, err := fromFS(t, withTaskData(t, unitFS(t, oneDLVHeader), `C="1"/>`, `C=""/>`))
+	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog, "TLG C")
+	for name, edit := range attrs {
+		t.Run(name, func(t *testing.T) {
+			_, err := fromFS(t, withTaskData(t, unitFS(t, oneDLVHeader), edit[0], edit[1]))
 			require.ErrorIs(t, err, efdi.ErrInvalidDeviceDescription)
 		})
 	}
@@ -154,7 +169,7 @@ func TestFromTaskDataSet_BrokenRecordsFail(t *testing.T) {
 		assert.ErrorContains(t, err, "TLG00001")
 		assert.ErrorContains(t, err, "record 2")
 	})
-	t.Run("skipped bytes", func(t *testing.T) {
+	t.Run("bytes that do not form a record", func(t *testing.T) {
 		err := convert(t, func(b []byte) []byte {
 			return append(append(b[:unitRecordSize:unitRecordSize], 0xFF, 0xFF, 0xFF), b[unitRecordSize:]...)
 		})
@@ -162,6 +177,40 @@ func TestFromTaskDataSet_BrokenRecordsFail(t *testing.T) {
 		assert.ErrorContains(t, err, "TLG00001")
 		assert.ErrorContains(t, err, "record 2")
 	})
+}
+
+// A time log is read by its layout: a record more than three days after
+// the previous one, or earlier than it, is a valid record, which the
+// decoder's resynchronisation (as IO-Tool's Java decoder does it) would
+// take for damage.
+func TestFromTaskDataSet_RecordTimesNeedNotIncrease(t *testing.T) {
+	const header = `<TIM A="" D="4"><PTN A="" B="" D=""/><DLV A="0001" B="" C="DET1"/></TIM>`
+	h, err := isoxml.ParseTimeLogHeader(strings.NewReader(header))
+	require.NoError(t, err)
+	day := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	var recs []*isoxml.TimeLogRecord
+	for i, at := range []time.Time{day, day.AddDate(0, 0, 4), day.AddDate(0, 0, 4).Add(-2 * time.Hour), day.AddDate(0, 0, 3), day} {
+		tt, err := isoxml.TimeLogTimeOf(at)
+		require.NoError(t, err)
+		recs = append(recs, &isoxml.TimeLogRecord{HasTime: true, Time: tt, Position: isoxml.TimeLogPosition{
+			Fields: h.Logged, North: 50, East: 8, Status: uint8(i),
+		}, Values: []isoxml.TimeLogValue{{Index: 0, DDI: 1, Raw: int32(i)}}})
+	}
+	got, err := fromFS(t, fsWithRecords(t, header, recs...))
+	require.NoError(t, err)
+	times := got.TimeLogs[0].TimeLog.GetTime()
+	require.Len(t, times, len(recs))
+	for i, tim := range times {
+		assert.Equal(t, int64(i), tim.GetDataLogValue()[0].GetProcessDataValue())
+	}
+	assert.True(t, day.AddDate(0, 0, 4).Add(-2*time.Hour).Equal(times[2].GetStart().AsTime()))
+
+	fsys := fsWithRecords(t, header, recs...)
+	bin := fsys["TLG00001.BIN"].Data
+	fsys["TLG00001.BIN"] = &fstest.MapFile{Data: bin[:len(bin)-1]}
+	_, err = fromFS(t, fsys)
+	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
+	assert.ErrorContains(t, err, "record 5 at byte 84", "records of 21 bytes")
 }
 
 // A DLV that refers to a missing device element fails the conversion,
@@ -193,6 +242,7 @@ func TestFromTaskDataSet_EmptyBinaryFileIsAnEmptyTimeLog(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got.TimeLogs, 1)
 	assert.Equal(t, "TLG00001", got.TimeLogs[0].TimeLog.GetFilename())
+	assert.Equal(t, efdi.TimeLog_C_BINARY_TIMELOG, got.TimeLogs[0].TimeLog.GetTimeLogType(), "TLG C")
 	assert.Empty(t, got.TimeLogs[0].TimeLog.GetTime())
 }
 
@@ -528,4 +578,38 @@ func TestExport_SkipPerTimeLog(t *testing.T) {
 		"the next time log starts at the last start of the one before")
 	assert.Equal(t, efdi.TimeLog_TimeLogType(1), second.GetTimeLogType(), "moving keeps the other fields")
 	assert.Equal(t, uint64(1234), second.GetFilelength())
+}
+
+// A time log that Skip empties moves nothing; the next one starts where
+// the one before the empty one ended, or at ReplaceTime after an emptied
+// first one.
+func TestExport_ReplaceTimeAcrossAnEmptiedTimeLog(t *testing.T) {
+	log := func(name string, n int) *efdi.TimeLogFile {
+		tl := &efdi.TimeLog{Filename: name}
+		for i := range n {
+			tl.Time = append(tl.Time, timeAt(10*i, &efdi.Position{PositionNorth: float64(i)}))
+		}
+		return &efdi.TimeLogFile{Name: name + ".bin", TimeLog: tl}
+	}
+	at := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	opts := efdi.ExportOptions{Skip: 1, ReplaceTime: &at}
+	starts := func(logs ...*efdi.TimeLogFile) [][]time.Duration {
+		set := &efdi.TimeLogSet{DeviceDescription: &efdi.ISO11783_TaskData{}, TimeLogs: logs}
+		norths(t, set, opts) // the streamed export equals the in-memory one
+		got, err := set.Export(opts)
+		require.NoError(t, err)
+		var out [][]time.Duration
+		for _, f := range got.TimeLogs {
+			var d []time.Duration
+			for _, tim := range f.TimeLog.GetTime() {
+				d = append(d, tim.GetStart().AsTime().Sub(at))
+			}
+			out = append(out, d)
+		}
+		return out
+	}
+	assert.Equal(t, [][]time.Duration{{0, 10 * time.Second}, nil, {10 * time.Second, 20 * time.Second}},
+		starts(log("TLG00001", 3), log("TLG00002", 1), log("TLG00003", 3)))
+	assert.Equal(t, [][]time.Duration{nil, {0, 10 * time.Second}},
+		starts(log("TLG00001", 1), log("TLG00002", 3)))
 }

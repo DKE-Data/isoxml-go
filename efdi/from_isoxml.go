@@ -42,12 +42,15 @@ const ddiPGN = 0xDFFE
 // zone; loc gives it, and a nil loc fails with isoxml.ErrNoTimezone.
 //
 // Every time log of every task becomes a TimeLog named after its file
-// (TLG00001.bin). Each record becomes a Time of type D_EFFECTIVE with its
-// start, its position and a DataLogValue per logged value, in the order
-// of the header's DLVs. A time log whose header or binary file is missing
-// is left out; an empty binary file gives a TimeLog without records. With
-// exactly one time log, the device description holds the devices that its
-// DLVs refer to, or all devices when there are none; otherwise it holds
+// (TLG00001.bin), with the type of its TLG C. Each record becomes a Time
+// of type D_EFFECTIVE with its start, its position and a DataLogValue per
+// logged value, in the order of the header's DLVs; when a record logs a
+// DLV twice, the later value counts. The GPS UTC timestamp is set when
+// the header logs both the GPS UTC time and date (PTN H and I). An empty
+// binary file gives a TimeLog without records.
+//
+// With exactly one time log, the device description holds the devices
+// that its DLVs refer to, or all devices when there are none; otherwise it holds
 // all devices, in the order of TASKDATA.XML, and the time logs are sorted
 // by name. UIDs keep the number of the ISOXML ID with its sign (DVC-1 is
 // -1) and the ID as their URI.
@@ -55,17 +58,19 @@ const ddiPGN = 0xDFFE
 // Broken input fails the conversion rather than being cut short or read
 // as 0. With ErrInvalidTimeLog, it names the time log and the record or
 // DLV:
-//   - a record that the decoder cannot read whole: one truncated by the end
-//     of the file, one after bytes that do not form a record, and one with
-//     a value index the header lacks;
+//   - a record that cannot be read whole: one truncated by the end of the
+//     file, and one with a value index the header lacks (bytes that do not
+//     form a record show as one of these, as the records are read by their
+//     layout: a record's time need not follow the one before);
 //   - a parameter group DLV (DDI DFFE) without its PGN, start bit or stop
-//     bit;
-//   - a header that cannot be parsed.
+//     bit, and a TLG C that is not a number.
 //
-// A DLV that refers to a device element the set lacks fails with
-// ErrInvalidReference. A device attribute that does not parse, or a
-// property value or value presentation offset outside the 32 bits of ISO
-// 11783-10, fails with ErrInvalidDeviceDescription. Two time logs with the
+// A time log whose header or binary file is missing fails with
+// isoxml.ErrMissingFile, and a header that cannot be parsed with
+// isoxml.ErrInvalidTimeLogHeader. A DLV that refers to a device element
+// the set lacks fails with ErrInvalidReference. A device attribute that
+// does not parse, or a property value or value presentation offset outside
+// the 32 bits of ISO 11783-10, fails with ErrInvalidDeviceDescription. Two time logs with the
 // same file name fail with ErrDuplicateTimeLog.
 //
 // The result holds every record in memory, about 25 times the size of the
@@ -79,7 +84,8 @@ func FromTaskDataSet(set *isoxml.TaskDataSet, loc *time.Location) (*TimeLogSet, 
 	}
 	out := &TimeLogSet{DeviceDescription: stream.DeviceDescription}
 	for _, src := range stream.TimeLogs {
-		tl := &TimeLog{Filename: src.Filename(), Time: make([]*Time, 0, src.Len())}
+		tl := headOf(src.head)
+		tl.Time = make([]*Time, 0, src.Len())
 		err := src.eachRecord(context.Background(), func(t *Time) error {
 			tl.Time = append(tl.Time, t)
 			return nil
@@ -157,10 +163,7 @@ func convertTimeLogs(
 		if ref.Kind != isoxml.BinaryFileKindTimeLog {
 			continue
 		}
-		dec, err := set.OpenTimeLog(&ref)
-		if errors.Is(err, isoxml.ErrMissingFile) {
-			continue
-		}
+		dec, err := openLayoutDecoder(set, &ref)
 		if err != nil {
 			return nil, fmt.Errorf("efdi: %s: %w", ref.Name, err)
 		}
@@ -199,7 +202,7 @@ type timeLogColumn struct {
 // it with the number of its records and a source that converts them anew
 // on each read.
 func checkTimeLog(
-	ctx context.Context, set *isoxml.TaskDataSet, ref *isoxml.BinaryFileReference, dec *isoxml.TimeLogDecoder,
+	ctx context.Context, set *isoxml.TaskDataSet, ref *isoxml.BinaryFileReference, dec *layoutDecoder,
 	dets map[string]deviceElementRef, loc *time.Location,
 ) (*convertedTimeLog, error) {
 	l := &convertedTimeLog{}
@@ -207,9 +210,13 @@ func checkTimeLog(
 	if err != nil {
 		return nil, err
 	}
-	src := &TimeLogSource{Name: ref.Name + ".bin", head: &TimeLog{Filename: ref.Name}, owned: true}
+	typ, err := strconv.ParseUint(string(ref.TimeLog.TimeLogType), decimal, byteBits)
+	if err != nil {
+		return nil, fmt.Errorf("%w: TLG C %q", ErrInvalidTimeLog, ref.TimeLog.TimeLogType)
+	}
+	src := &TimeLogSource{Name: ref.Name + ".bin", head: &TimeLog{Filename: ref.Name, TimeLogType: TimeLog_TimeLogType(typ)}, owned: true}
 	src.open = func() (recordReader, error) {
-		d, err := set.OpenTimeLog(ref)
+		d, err := openLayoutDecoder(set, ref)
 		if err != nil {
 			return nil, fmt.Errorf("efdi: %s: %w", ref.Name, err)
 		}
@@ -241,14 +248,13 @@ func checkTimeLog(
 	return l, nil
 }
 
-// checkRecord fails on a record, the nth of its time log, that the
-// decoder could not read whole: a truncated record, one after bytes that
-// do not form a record, and one with a value index that the header lacks.
-// A record with the same or an earlier time than the one before is read
-// as it is.
+// checkRecord fails on a record, the nth of its time log, that cannot be
+// read whole: a truncated record and one with a value index that the
+// header lacks. The records are read by their layout (see layoutDecoder),
+// so a record's time may be anything a record can hold.
 func checkRecord(rec *isoxml.TimeLogRecord, n int) error {
 	switch rec.Issue {
-	case isoxml.TimeLogIssueTruncated, isoxml.TimeLogIssueSkippedBytes, isoxml.TimeLogIssueValueIndex:
+	case isoxml.TimeLogIssueTruncated, isoxml.TimeLogIssueValueIndex:
 		return fmt.Errorf("%w: record %d at byte %d: %s", ErrInvalidTimeLog, n, rec.Offset, rec.Issue)
 	}
 	return nil
@@ -257,7 +263,7 @@ func checkRecord(rec *isoxml.TimeLogRecord, n int) error {
 // tlgRecords converts the records of a time log.
 type tlgRecords struct {
 	name    string
-	dec     *isoxml.TimeLogDecoder
+	dec     *layoutDecoder
 	columns []timeLogColumn
 	loc     *time.Location
 	n       int

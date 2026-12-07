@@ -25,7 +25,7 @@ const (
 // synthetic-edge.efdi.zip and synthetic-edge-valid.efdi.zip in step with
 // syntheticEdgeSet and syntheticEdgeValidSet. Run `go test -run
 // TestSyntheticEdge -update-convert-fixture` after changing the source,
-// then regenerate the goldens as testdata/convert/README.md describes.
+// then rewrite the goldens with -update-goldens (testdata/convert/README.md).
 func TestSyntheticEdge_MatchesSource(t *testing.T) {
 	for file, want := range map[string]*efdi.TimeLogSet{
 		syntheticEdgeZip:      syntheticEdgeSet(),
@@ -75,18 +75,18 @@ func syntheticEdgeValidSet() *efdi.TimeLogSet {
 }
 
 // syntheticEdgeSet is an invented EFDI time log set with the cases where
-// IO-Tool's EFDI to ISOXML conversion did something particular, which the
-// conversion now rejects in part (see syntheticEdgeValidSet):
-//   - process data that agree in property, trigger methods, designator and
-//     value presentation, referred to by one device element (one DOR),
-//   - a property referred to twice (two DORs), references to a value
-//     presentation and to a missing object (none), a missing parent,
-//   - offsets and values beyond 32 bits, a reference to a missing value
-//     presentation, designators and units outside the BMP,
-//   - two (device element, DDI) pairs with the same XOR (one column), a
-//     value logged twice in a record, an invalid position status, an
-//     altitude beyond the 32-bit range once multiplied by 1000, and
-//     nanoseconds,
+// IO-Tool's Java converter did something particular. WriteISOXML rejects
+// it, for its first error (an offset beyond 32 bits); syntheticEdgeValidSet
+// leaves out what cannot be written. It holds:
+//   - process data that differ only in their DDI, referred to by one device
+//     element, and a property referred to twice,
+//   - references to a value presentation and to a missing object, a
+//     missing parent and a reference to a missing value presentation,
+//   - offsets, a property value and a logged value beyond 32 bits, and
+//     designators and units outside the BMP,
+//   - two (device element, DDI) pairs with the same XOR, a value logged
+//     twice in a record, a position status that varies and is once
+//     reserved (9), an altitude of 3,000,000 mm, and nanoseconds,
 //   - a time log without records, one with a device element that the
 //     description lacks, and one in a subdirectory.
 func syntheticEdgeSet() *efdi.TimeLogSet {

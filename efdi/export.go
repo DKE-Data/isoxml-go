@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// ExportOptions are the parameters of IO-Tool's EFDI export
+// ExportOptions are the parameters of IO-Tool's EFDI download
 // (GET /files/efdi/{id}: timelog, skip and replaceTime).
 type ExportOptions struct {
 	// TimeLog selects one time log by its zip entry name (TimeLogFile.Name,
@@ -31,7 +31,8 @@ type ExportOptions struct {
 	ReplaceTime *time.Time
 }
 
-// Export returns the set as IO-Tool's EFDI download exports it with opts.
+// Export returns the set exported with opts, the parameters of IO-Tool's
+// EFDI download.
 //
 // With neither TimeLog nor ReplaceTime set, the time logs keep their names
 // and order, and without a Skip the set is returned unchanged. Otherwise
@@ -40,9 +41,9 @@ type ExportOptions struct {
 // records changes only their starts.
 //
 // Moving records checks the times as protobuf-java-util does: a record
-// start, ReplaceTime or a moved start outside the range of a
-// google.protobuf.Timestamp, or a distance beyond ±10000 years, fails with
-// ErrInvalidTimeLog.
+// without a start, a record start, ReplaceTime or a moved start outside
+// the range of a google.protobuf.Timestamp, or a distance beyond ±10000
+// years, fails with ErrInvalidTimeLog, naming the time log and the record.
 //
 // The result shares the records that it does not move with s.
 // TimeLogStream.ExportZip writes the same zip without holding the records.
@@ -247,8 +248,8 @@ func (p *exportPlan) run(ctx context.Context, begin func(name string, head *Time
 }
 
 // move calls record with the records of the item after its skip, moved
-// so that the first starts at start, as IO-Tool's
-// SimulatorUtils.replaceTime does, and returns the start of the last, or
+// so that the first starts at start and the others keep their distance to
+// it, and returns the start of the last, or
 // start when it moves none.
 func (it *exportItem) move(ctx context.Context, start *timestamppb.Timestamp, record func(*Time) error) (
 	*timestamppb.Timestamp, error) {
@@ -261,12 +262,15 @@ func (it *exportItem) move(ctx context.Context, start *timestamppb.Timestamp, re
 		if i <= it.skip {
 			return nil
 		}
-		if first == nil {
-			first = startOf(t)
+		if t.GetStart() == nil {
+			return fmt.Errorf("%w: %s: record %d has no start", ErrInvalidTimeLog, it.src.Filename(), i)
 		}
-		at, err := addTimestamp(start, startOf(t), first)
+		if first == nil {
+			first = t.GetStart()
+		}
+		at, err := addTimestamp(start, t.GetStart(), first)
 		if err != nil {
-			return fmt.Errorf("%s: %w", it.src.Filename(), err)
+			return fmt.Errorf("%s: record %d: %w", it.src.Filename(), i, err)
 		}
 		if !it.src.owned {
 			t = proto.CloneOf(t)
@@ -279,15 +283,6 @@ func (it *exportItem) move(ctx context.Context, start *timestamppb.Timestamp, re
 		last = start
 	}
 	return last, err
-}
-
-// startOf returns the start of t, the zero Timestamp when it has none, as
-// protobuf-java's getStart does.
-func startOf(t *Time) *timestamppb.Timestamp {
-	if s := t.GetStart(); s != nil {
-		return s
-	}
-	return &timestamppb.Timestamp{}
 }
 
 // nanosPerSecond carries nanoseconds into seconds.

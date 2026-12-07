@@ -67,17 +67,21 @@ IO-Tool's Java code, which earlier versions reproduced (see the
 keep the sign of negative ISOXML IDs; they tell value columns apart by
 device element and DDI, write each position status as recorded and the
 time log length (`TLG B`) as the length of the file, and round
-coordinates to the 10⁻⁷ degrees of a binary time log. `Skip` leaves out
+coordinates to the 10⁻⁷ degrees of a binary time log. They read binary
+time logs by their layout, so a record's time need not follow the one
+before. `Skip` leaves out
 the first records of each exported time log, with or without
 `ReplaceTime`.
 
-Broken input is an error, not a set cut short or read as 0: a truncated or
-unreadable time log record, a DLV that refers to a missing device element
+Broken input is an error, not a set cut short, left out or read as 0: a
+truncated or unreadable time log record, a missing time log file, a DLV that refers to a missing device element
 or a parameter group DLV without its PGN, a device attribute that does not
 parse, a reference to a missing device object, and a value that does not
 fit its ISOXML field. The errors wrap `ErrInvalidTimeLog`,
-`ErrInvalidReference` or `ErrInvalidDeviceDescription` and name the time
-log and the record or DLV. The doc comments of `FromTaskDataSet`, `Export`
+`ErrInvalidReference`, `ErrInvalidDeviceDescription` or, for a missing
+or unparsable time log file, `isoxml.ErrMissingFile` and
+`isoxml.ErrInvalidTimeLogHeader`, and name the time log and the record or
+DLV. The doc comments of `FromTaskDataSet`, `Export`
 and `WriteISOXML` list them.
 
 `FromTaskDataSet` holds the converted records in memory, about 25 times

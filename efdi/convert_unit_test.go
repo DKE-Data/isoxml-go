@@ -125,15 +125,15 @@ func TestFromTaskDataSet_Fails(t *testing.T) {
 		_, err = efdi.FromTaskDataSet(set, time.UTC)
 		require.ErrorIs(t, err, isoxml.ErrInvalidTimeLogHeader)
 	})
-	t.Run("missing files are left out", func(t *testing.T) {
+	t.Run("missing files", func(t *testing.T) {
 		fsys := fstest.MapFS{
 			"TASKDATA.XML": {Data: []byte(unitTaskDataWith(`<TLG A="TLG00001" C="1"/>`))},
 		}
 		set, err := isoxml.ReadTaskDataSet(fsys)
 		require.NoError(t, err)
-		got, err := efdi.FromTaskDataSet(set, time.UTC)
-		require.NoError(t, err)
-		assert.Empty(t, got.TimeLogs)
+		_, err = efdi.FromTaskDataSet(set, time.UTC)
+		require.ErrorIs(t, err, isoxml.ErrMissingFile)
+		assert.ErrorContains(t, err, "TLG00001")
 	})
 }
 
@@ -345,9 +345,10 @@ func TestExport_InvalidTimes(t *testing.T) {
 	_, err = set(timestamppb.New(at)).Export(efdi.ExportOptions{ReplaceTime: &yearZero})
 	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
 
-	got, err := set(nil).Export(efdi.ExportOptions{ReplaceTime: &at})
-	require.NoError(t, err, "a missing start counts as the epoch, as in protobuf-java")
-	assert.True(t, at.Equal(got.TimeLogs[0].TimeLog.GetTime()[0].GetStart().AsTime()))
+	_, err = set(nil).Export(efdi.ExportOptions{ReplaceTime: &at})
+	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog, "a record without a start cannot be moved")
+	assert.ErrorContains(t, err, "TLG00001")
+	assert.ErrorContains(t, err, "record 1")
 }
 
 func TestWriteISOXML_TimeLogLimits(t *testing.T) {

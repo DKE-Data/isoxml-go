@@ -22,7 +22,7 @@ const syntheticISOXMLDir = "testdata/convert/synthetic-isoxml"
 // TestSyntheticISOXML_MatchesSource keeps the committed synthetic ISOXML
 // set in step with the Go source below. Run `go test -run
 // TestSyntheticISOXML -update-convert-fixture` after changing the source,
-// then regenerate the Java goldens as testdata/convert/README.md describes.
+// then rewrite the goldens with -update-goldens (testdata/convert/README.md).
 func TestSyntheticISOXML_MatchesSource(t *testing.T) {
 	want := syntheticISOXMLFiles(t)
 	if *updateConvertFixture {
