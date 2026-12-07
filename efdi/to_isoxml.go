@@ -82,6 +82,9 @@ func (s *TimeLogStream) WriteISOXMLZip(ctx context.Context, w io.Writer) error {
 //     coordinate outside ±214.7483647 degrees or not a number, and a binary
 //     file longer than TLG B can say.
 //
+// For a relaxed conversion, which skips these with a warning instead, see
+// Relaxed and TimeLogSet.Stream.
+//
 // The set's records are all in memory; TimeLogStream.WriteISOXML writes
 // the same files holding one record at a time.
 func (s *TimeLogSet) WriteISOXML(w *isoxml.SetWriter) error {
@@ -93,6 +96,12 @@ func (s *TimeLogSet) WriteISOXML(w *isoxml.SetWriter) error {
 // twice, first to learn its value columns and then to write it. It checks
 // ctx before every RecordBatch records. On an error, part of the set may
 // be written.
+//
+// A relaxed stream (see Relaxed) skips, with a warning, what WriteISOXML
+// fails on, and leaves out a time log whose records are all skipped. When
+// it leaves out every time log that has records, it fails with
+// ErrNoReadableTimeLog. It reads each record twice as well: the warnings
+// come from the first read.
 func (s *TimeLogStream) WriteISOXML(ctx context.Context, w *isoxml.SetWriter) error {
 	dd := s.DeviceDescription
 	if dd == nil {
@@ -102,7 +111,7 @@ func (s *TimeLogStream) WriteISOXML(ctx context.Context, w *isoxml.SetWriter) er
 	if err != nil {
 		return err
 	}
-	b := &isoxmlBuilder{td: td, dets: map[int64]*isoxml.DeviceElement{}}
+	b := &isoxmlBuilder{td: td, dets: map[int64]*isoxml.DeviceElement{}, relax: s.relax}
 	var deviceName strings.Builder
 	for _, d := range dd.GetDevice() {
 		if err := b.addDevice(d); err != nil {
@@ -111,10 +120,21 @@ func (s *TimeLogStream) WriteISOXML(ctx context.Context, w *isoxml.SetWriter) er
 		deviceName.WriteString(d.GetDeviceDesignator())
 		deviceName.WriteByte('_')
 	}
+	withRecords, written := 0, 0
 	for _, src := range s.TimeLogs {
-		if err := b.writeTimeLog(ctx, w, src, deviceName.String()); err != nil {
+		ok, err := b.writeTimeLog(ctx, w, src, deviceName.String())
+		if err != nil {
 			return fmt.Errorf("%s: %w", src.Name, err)
 		}
+		if src.Len() > 0 {
+			withRecords++
+		}
+		if ok {
+			written++
+		}
+	}
+	if s.relax.relaxed() && withRecords > 0 && written == 0 {
+		return s.relax.fail()
 	}
 	return w.WriteTaskData(td)
 }
@@ -164,6 +184,8 @@ type isoxmlBuilder struct {
 	// dets holds the device elements by their EFDI UID number.
 	dets                       map[int64]*isoxml.DeviceElement
 	dvcs, detCount, tsks, tlgs int
+	// relax, when set, skips what cannot be written.
+	relax *relaxer
 }
 
 // deviceObject is a device object written so far, by its EFDI object ID.
@@ -179,6 +201,25 @@ type deviceBuilder struct {
 	dvc     *isoxml.Device
 	objects map[uint32]*deviceObject
 	oids    uint16
+	relax   *relaxer
+	// label names the EFDI device in warnings: "device 1".
+	label string
+}
+
+// skip skips an element, or a reference, with EFDI object ID oid in
+// relaxed mode, and returns err in strict mode.
+func (d *deviceBuilder) skip(err error, kind WarningKind, oid uint32) error {
+	return d.relax.skip(err, Warning{Kind: kind, File: DeviceDescriptionName, Element: fmt.Sprintf("%s object %d", d.label, oid)})
+}
+
+// reference returns the result of a reference lookup: in relaxed mode, a
+// missing or wrong reference is skipped with a warning, and its object ID
+// is 0.
+func (d *deviceBuilder) reference(oid uint16, err error, from uint32) (uint16, error) {
+	if err == nil {
+		return oid, nil
+	}
+	return 0, d.skip(err, WarningSkippedReference, from)
 }
 
 // add allocates the next ISOXML object ID to o and records it under its
@@ -203,6 +244,19 @@ func (d *deviceBuilder) object(oid uint32, what string) (*deviceObject, error) {
 		return nil, fmt.Errorf("%w: %s refers to missing object %d", ErrInvalidDeviceDescription, what, oid)
 	}
 	return o, nil
+}
+
+// parent returns the ISOXML object ID of the parent of det, which EFDI
+// object ID oid refers to.
+func (d *deviceBuilder) parent(oid uint32, det *isoxml.DeviceElement) (uint16, error) {
+	o, err := d.object(oid, "device element "+det.DeviceElementId)
+	if err != nil {
+		return 0, err
+	}
+	if o.det == nil {
+		return 0, fmt.Errorf("%w: parent object %d is not a device element", ErrInvalidDeviceDescription, oid)
+	}
+	return o.oid, nil
 }
 
 // nullObjectID is ISO 11783-10's object ID for no object.
@@ -239,57 +293,103 @@ func checkInt32(v int64, what string) error {
 	return nil
 }
 
+// deviceLabels checks the lengths of the byte attributes of a device: in
+// relaxed mode, one of the wrong length is written empty.
+func (b *isoxmlBuilder) deviceLabels(e *Device, label string) (clientName, structure, localization []byte, err error) {
+	clientName, structure, localization = e.GetClientName(), e.GetDeviceStructureLabel(), e.GetDeviceLocalizationLabel()
+	checks := []struct {
+		value *[]byte
+		bad   bool
+		what  string
+		attr  string
+	}{
+		{&clientName, len(clientName) > maxClientNameBytes, "client NAME", "D"},
+		{&structure, len(structure) > maxStructureLabelBytes, "structure label", "F"},
+		{&localization, len(localization) != localizationLabelBytes, "localization label", "G"},
+	}
+	for _, c := range checks {
+		if !c.bad {
+			continue
+		}
+		err := fmt.Errorf("%w: %s of %d bytes", ErrInvalidDeviceDescription, c.what, len(*c.value))
+		w := Warning{Kind: WarningDroppedAttribute, File: DeviceDescriptionName, Element: label + " " + c.attr}
+		if err := b.relax.skip(err, w); err != nil {
+			return nil, nil, nil, err
+		}
+		*c.value = nil
+	}
+	return clientName, structure, localization, nil
+}
+
 func (b *isoxmlBuilder) addDevice(e *Device) error {
-	switch {
-	case len(e.GetClientName()) > maxClientNameBytes:
-		return fmt.Errorf("%w: client NAME of %d bytes", ErrInvalidDeviceDescription, len(e.GetClientName()))
-	case len(e.GetDeviceStructureLabel()) > maxStructureLabelBytes:
-		return fmt.Errorf("%w: structure label of %d bytes", ErrInvalidDeviceDescription, len(e.GetDeviceStructureLabel()))
-	case len(e.GetDeviceLocalizationLabel()) != localizationLabelBytes:
-		return fmt.Errorf("%w: localization label of %d bytes", ErrInvalidDeviceDescription, len(e.GetDeviceLocalizationLabel()))
+	label := fmt.Sprintf("device %d", e.GetDeviceId().GetNumber())
+	clientName, structure, localization, err := b.deviceLabels(e, label)
+	if err != nil {
+		return err
 	}
 	b.dvcs++
 	dvc := &isoxml.Device{
 		DeviceId:                "DVC" + strconv.Itoa(b.dvcs),
 		DeviceDesignator:        e.GetDeviceDesignator(),
 		DeviceSoftwareVersion:   e.GetDeviceSoftwareVersion(),
-		ClientNAME:              strings.ToUpper(hex.EncodeToString(e.GetClientName())),
+		ClientNAME:              strings.ToUpper(hex.EncodeToString(clientName)),
 		DeviceSerialNumber:      e.GetDeviceSerialNumber(),
-		DeviceStructureLabel:    strings.ToUpper(hex.EncodeToString(e.GetDeviceStructureLabel())),
-		DeviceLocalizationLabel: strings.ToUpper(hex.EncodeToString(e.GetDeviceLocalizationLabel())),
+		DeviceStructureLabel:    strings.ToUpper(hex.EncodeToString(structure)),
+		DeviceLocalizationLabel: strings.ToUpper(hex.EncodeToString(localization)),
 	}
-	d := &deviceBuilder{dvc: dvc, objects: map[uint32]*deviceObject{}}
-	for _, v := range e.GetDeviceValuePresentation() {
-		if err := d.addValuePresentation(v); err != nil {
-			return err
-		}
-	}
-	for _, v := range e.GetDeviceProcessData() {
-		if err := d.addProcessData(v); err != nil {
-			return err
-		}
-	}
-	for _, v := range e.GetDeviceProperty() {
-		if err := d.addProperty(v); err != nil {
-			return err
-		}
+	d := &deviceBuilder{dvc: dvc, objects: map[uint32]*deviceObject{}, relax: b.relax, label: label}
+	if err := d.addObjects(e); err != nil {
+		return err
 	}
 	// The elements get their object IDs first, so that a parent may follow
-	// its child.
+	// its child. A relaxed conversion leaves the skipped ones nil.
 	dets := make([]*isoxml.DeviceElement, len(e.GetDeviceElement()))
 	for i, v := range e.GetDeviceElement() {
 		det, err := b.addElement(d, v)
 		if err != nil {
-			return err
+			if err := d.skip(err, WarningSkippedElement, v.GetDeviceElementObjectId()); err != nil {
+				return err
+			}
+			continue
 		}
 		dets[i] = det
 	}
 	for i, v := range e.GetDeviceElement() {
+		if dets[i] == nil {
+			continue
+		}
 		if err := d.linkElement(dets[i], v); err != nil {
 			return err
 		}
 	}
 	b.td.Device = append(b.td.Device, dvc)
+	return nil
+}
+
+// addObjects adds the value presentations, process data and properties of
+// the device; a relaxed conversion skips those it cannot add.
+func (d *deviceBuilder) addObjects(e *Device) error {
+	for _, v := range e.GetDeviceValuePresentation() {
+		if err := d.addValuePresentation(v); err != nil {
+			if err := d.skip(err, WarningSkippedElement, v.GetDeviceValuePresentationObjectId()); err != nil {
+				return err
+			}
+		}
+	}
+	for _, v := range e.GetDeviceProcessData() {
+		if err := d.addProcessData(v); err != nil {
+			if err := d.skip(err, WarningSkippedElement, v.GetDeviceProcessDataObjectId()); err != nil {
+				return err
+			}
+		}
+	}
+	for _, v := range e.GetDeviceProperty() {
+		if err := d.addProperty(v); err != nil {
+			if err := d.skip(err, WarningSkippedElement, v.GetDevicePropertyObjectId()); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -332,7 +432,7 @@ func (d *deviceBuilder) addProcessData(e *DeviceProcessData) error {
 		return fmt.Errorf("%w: trigger methods %d", ErrInvalidDeviceDescription, triggers)
 	}
 	dvp, err := d.presentation(e.GetDeviceValuePresentationObjectId(), "process data")
-	if err != nil {
+	if dvp, err = d.reference(dvp, err, e.GetDeviceProcessDataObjectId()); err != nil {
 		return err
 	}
 	dpd := &isoxml.DeviceProcessData{
@@ -360,7 +460,7 @@ func (d *deviceBuilder) addProperty(e *DeviceProperty) error {
 		return err
 	}
 	dvp, err := d.presentation(e.GetDeviceValuePresentationObjectId(), "property")
-	if err != nil {
+	if dvp, err = d.reference(dvp, err, e.GetDevicePropertyObjectId()); err != nil {
 		return err
 	}
 	dpt := &isoxml.DeviceProperty{
@@ -414,16 +514,14 @@ func (b *isoxmlBuilder) addElement(d *deviceBuilder, e *DeviceElement) (*isoxml.
 
 // linkElement sets the parent and the object references of a device
 // element. It refers to each process data DDI and each property DDI once.
+// A relaxed conversion skips a reference to a missing object or to one of
+// the wrong kind.
 func (d *deviceBuilder) linkElement(det *isoxml.DeviceElement, e *DeviceElement) error {
 	if p := e.GetParentObjectId(); p != 0 {
-		o, err := d.object(p, "device element "+det.DeviceElementId)
-		if err != nil {
+		parent, err := d.parent(p, det)
+		if det.ParentObjectId, err = d.reference(parent, err, e.GetDeviceElementObjectId()); err != nil {
 			return err
 		}
-		if o.det == nil {
-			return fmt.Errorf("%w: parent object %d is not a device element", ErrInvalidDeviceDescription, p)
-		}
-		det.ParentObjectId = o.oid
 	}
 	type referenced struct {
 		property bool
@@ -432,18 +530,22 @@ func (d *deviceBuilder) linkElement(det *isoxml.DeviceElement, e *DeviceElement)
 	seen := map[referenced]bool{}
 	for _, ref := range e.GetDeviceObjectReference() {
 		o, err := d.object(ref.GetDeviceObjectId(), "device element "+det.DeviceElementId)
-		if err != nil {
-			return err
-		}
 		var key referenced
 		switch {
+		case err != nil:
 		case o.dpd != nil:
 			key = referenced{ddi: o.dpd.DeviceProcessDataDDI}
 		case o.dpt != nil:
 			key = referenced{property: true, ddi: o.dpt.DevicePropertyDDI}
 		default:
-			return fmt.Errorf("%w: device element %s refers to object %d, which is not a process data or property",
+			err = fmt.Errorf("%w: device element %s refers to object %d, which is not a process data or property",
 				ErrInvalidDeviceDescription, det.DeviceElementId, ref.GetDeviceObjectId())
+		}
+		if err != nil {
+			if err := d.skip(err, WarningSkippedReference, e.GetDeviceElementObjectId()); err != nil {
+				return err
+			}
+			continue
 		}
 		if seen[key] {
 			continue
@@ -488,17 +590,23 @@ const (
 	maxFileLength = 4294967294
 )
 
-func (b *isoxmlBuilder) writeTimeLog(ctx context.Context, w *isoxml.SetWriter, src *TimeLogSource, deviceName string) error {
+// writeTimeLog writes a time log with records as a task, and reports
+// whether it wrote it: a relaxed conversion leaves out one whose records
+// it all skips.
+func (b *isoxmlBuilder) writeTimeLog(ctx context.Context, w *isoxml.SetWriter, src *TimeLogSource, deviceName string) (bool, error) {
 	if src.Len() == 0 {
-		return nil
+		return false, nil
 	}
 	l, err := b.scanTimeLog(ctx, src)
 	if err != nil {
-		return err
+		return false, err
+	}
+	if l.kept == 0 {
+		return false, nil
 	}
 	header, err := timeLogHeader(l)
 	if err != nil {
-		return err
+		return false, err
 	}
 	b.tsks++
 	b.tlgs++
@@ -515,12 +623,16 @@ func (b *isoxmlBuilder) writeTimeLog(ctx context.Context, w *isoxml.SetWriter, s
 
 	enc, err := w.CreateTimeLog(tlg, header)
 	if err != nil {
-		return err
+		return false, err
 	}
+	relaxed := b.relax.relaxed()
 	n := 0
 	err = src.eachRecord(ctx, func(t *Time) error {
 		n++
-		rec, err := timeLogRecord(t, header, l.index)
+		if relaxed && recordProblem(t) != nil {
+			return nil // scanTimeLog warned.
+		}
+		rec, err := timeLogRecord(t, header, l.index, relaxed)
 		if err == nil {
 			err = enc.Encode(rec)
 		}
@@ -534,17 +646,17 @@ func (b *isoxmlBuilder) writeTimeLog(ctx context.Context, w *isoxml.SetWriter, s
 	})
 	if err != nil {
 		_ = enc.Close() // the first error is the one to report.
-		return err
+		return false, err
 	}
 	if err := enc.Close(); err != nil {
-		return err
+		return false, err
 	}
 	length := enc.Written()
 	if length > maxFileLength {
-		return fmt.Errorf("%w: binary file of %d bytes, TLG B allows at most %d", ErrInvalidTimeLog, length, maxFileLength)
+		return false, fmt.Errorf("%w: binary file of %d bytes, TLG B allows at most %d", ErrInvalidTimeLog, length, maxFileLength)
 	}
 	tlg.Filelength = uint64(length) //nolint:gosec // G115: not negative.
-	return nil
+	return true, nil
 }
 
 // timeLogLayout is what the records of a time log tell before they are
@@ -559,40 +671,163 @@ type timeLogLayout struct {
 	// statusVaries whether another record has a different one.
 	status       Position_PositionStatus
 	statusVaries bool
+	// kept is the number of records to write.
+	kept int
 }
 
+// maxWarnedKeys bounds the value columns a relaxed scan remembers having
+// warned about, so that it warns once per column; beyond, it warns per
+// value.
+const maxWarnedKeys = 1024
+
 // scanTimeLog reads the records of a non-empty time log and returns their
-// layout.
+// layout. A relaxed conversion leaves out, with a warning, a record that
+// cannot be written, a value of a missing device element, of a DDI above
+// FFFF or of a column beyond the 255th (warning once per column), and a
+// value beyond 32 bits.
 func (b *isoxmlBuilder) scanTimeLog(ctx context.Context, src *TimeLogSource) (*timeLogLayout, error) {
 	l := &timeLogLayout{index: map[columnKey]int{}}
+	r := b.relax
+	warned := map[columnKey]bool{}
 	n := 0
 	return l, src.eachRecord(ctx, func(t *Time) error {
 		n++
+		at := Warning{File: src.Name, TimeLog: src.Filename(), Record: n}
+		if r.relaxed() {
+			if err := recordProblem(t); err != nil {
+				at.Kind = WarningSkippedRecord
+				return r.skip(err, at)
+			}
+		}
 		pos := t.GetPositionStart()
 		status := pos.GetPositionStatus()
 		if status < 0 || status > math.MaxUint8 {
 			return fmt.Errorf("%w: record %d: position status %d", ErrInvalidTimeLog, n, status)
 		}
-		if n == 1 {
+		if l.kept == 0 {
 			l.firstStart = t.GetStart().AsTime()
 			l.status = status
 		}
+		l.kept++
 		l.statusVaries = l.statusVaries || status != l.status
 		l.positionUp = l.positionUp || pos.GetPositionUp() != 0
-		for _, v := range t.GetDataLogValue() {
-			key := keyOf(v)
-			if _, ok := l.index[key]; ok {
+		return b.scanValues(l, t, &at, warned)
+	})
+}
+
+// scanValues adds the value columns of the record t, which at locates.
+// warned holds the columns a relaxed conversion has warned about.
+func (b *isoxmlBuilder) scanValues(l *timeLogLayout, t *Time, at *Warning, warned map[columnKey]bool) error {
+	r := b.relax
+	for _, v := range t.GetDataLogValue() {
+		key := keyOf(v)
+		if _, ok := l.index[key]; !ok {
+			kind, err := b.addColumn(l, key, v, at.Record)
+			if err != nil {
+				if !r.relaxed() {
+					return err
+				}
+				if !warned[key] {
+					at.Kind, at.Element = kind, columnLabel(kind, key)
+					_ = r.skip(err, *at) // relaxed: no error.
+					if len(warned) < maxWarnedKeys {
+						warned[key] = true
+					}
+				}
 				continue
 			}
-			det := b.dets[key.det]
-			if key.det == 0 || det == nil {
-				return fmt.Errorf("%w: record %d refers to device element %d", ErrInvalidReference, n, key.det)
-			}
-			l.index[key] = len(l.columns)
-			l.columns = append(l.columns, valueColumn{ddi: v.GetProcessDataDdi(), det: det})
 		}
-		return nil
-	})
+		if r.relaxed() {
+			if err := valueProblem(v); err != nil {
+				at.Kind, at.Element = WarningSkippedValue, columnLabel(WarningSkippedValue, key)
+				_ = r.skip(err, *at) // relaxed: no error.
+			}
+		}
+	}
+	return nil
+}
+
+// addColumn adds the value column of key, which the value v of record n
+// has. It fails on a missing device element, and in relaxed mode also on
+// a DDI above FFFF and on a column beyond the 255th, which a strict
+// conversion fails on once it has the columns; it returns the kind of
+// warning a relaxed conversion gives.
+func (b *isoxmlBuilder) addColumn(l *timeLogLayout, key columnKey, v *DataLogValue, n int) (WarningKind, error) {
+	det := b.dets[key.det]
+	if key.det == 0 || det == nil {
+		return WarningSkippedReference, fmt.Errorf("%w: record %d refers to device element %d", ErrInvalidReference, n, key.det)
+	}
+	if b.relax.relaxed() {
+		if key.ddi > math.MaxUint16 {
+			return WarningSkippedValue, fmt.Errorf("%w: DDI %d", ErrInvalidTimeLog, key.ddi)
+		}
+		if len(l.columns) == maxValueColumns {
+			return WarningSkippedValue, fmt.Errorf("%w: more than %d value columns", ErrInvalidTimeLog, maxValueColumns)
+		}
+	}
+	l.index[key] = len(l.columns)
+	l.columns = append(l.columns, valueColumn{ddi: v.GetProcessDataDdi(), det: det})
+	return "", nil
+}
+
+// columnLabel names a value column in a warning of the kind: a skipped
+// reference by its device element.
+func columnLabel(kind WarningKind, key columnKey) string {
+	if kind == WarningSkippedReference {
+		return fmt.Sprintf("device element %d", key.det)
+	}
+	return fmt.Sprintf("device element %d DDI %04X", key.det, key.ddi)
+}
+
+// recordProblem returns why a record cannot be written, for a relaxed
+// conversion: a start that is missing or invalid or outside the time
+// log's range, a position status beyond a byte, an altitude beyond 32
+// bits, or a coordinate out of range or not a number.
+func recordProblem(t *Time) error {
+	start := t.GetStart()
+	if err := start.CheckValid(); err != nil {
+		return fmt.Errorf("%w: start: %w", ErrInvalidTimeLog, err)
+	}
+	if _, err := isoxml.TimeLogTimeOf(start.AsTime()); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidTimeLog, err)
+	}
+	pos := t.GetPositionStart()
+	if status := pos.GetPositionStatus(); status < 0 || status > math.MaxUint8 {
+		return fmt.Errorf("%w: position status %d", ErrInvalidTimeLog, status)
+	}
+	if up := pos.GetPositionUp(); up < math.MinInt32 || up > math.MaxInt32 {
+		return fmt.Errorf("%w: altitude %d mm beyond 32 bits", ErrInvalidTimeLog, up)
+	}
+	for _, c := range []struct {
+		name string
+		deg  float64
+	}{{"north", pos.GetPositionNorth()}, {"east", pos.GetPositionEast()}} {
+		if !coordinateFits(c.deg) {
+			return fmt.Errorf("%w: %s %v out of range", ErrInvalidTimeLog, c.name, c.deg)
+		}
+	}
+	return nil
+}
+
+// degreeResolution is the resolution of the coordinates of a binary time
+// log.
+const degreeResolution = 1e-7
+
+// coordinateFits reports whether a coordinate in degrees fits the 32 bits
+// of a binary time log, as isoxml.TimeLogEncoder checks it.
+func coordinateFits(deg float64) bool {
+	r := math.Round(deg / degreeResolution)
+	return !math.IsNaN(r) && r >= math.MinInt32 && r <= math.MaxInt32
+}
+
+// valueProblem returns the error of a value beyond the 32 bits of a
+// binary time log.
+func valueProblem(v *DataLogValue) error {
+	raw := v.GetProcessDataValue()
+	if raw < math.MinInt32 || raw > math.MaxInt32 {
+		return fmt.Errorf("%w: value %d of DDI %04X beyond 32 bits", ErrInvalidTimeLog, raw, v.GetProcessDataDdi())
+	}
+	return nil
 }
 
 func timeLogHeader(l *timeLogLayout) (*isoxml.TimeLogHeader, error) {
@@ -623,7 +858,9 @@ func timeLogHeader(l *timeLogLayout) (*isoxml.TimeLogHeader, error) {
 	return h, nil
 }
 
-func timeLogRecord(t *Time, h *isoxml.TimeLogHeader, index map[columnKey]int) (*isoxml.TimeLogRecord, error) {
+// timeLogRecord returns the record of t for the header. A relaxed
+// conversion leaves out the values that scanTimeLog left out.
+func timeLogRecord(t *Time, h *isoxml.TimeLogHeader, index map[columnKey]int, relaxed bool) (*isoxml.TimeLogRecord, error) {
 	start := t.GetStart()
 	if err := start.CheckValid(); err != nil {
 		return nil, err
@@ -650,12 +887,16 @@ func timeLogRecord(t *Time, h *isoxml.TimeLogHeader, index map[columnKey]int) (*
 	}
 	values := make([]*int32, len(h.DataLogValues))
 	for _, v := range t.GetDataLogValue() {
-		raw := v.GetProcessDataValue()
-		if raw < math.MinInt32 || raw > math.MaxInt32 {
-			return nil, fmt.Errorf("%w: value %d of DDI %04X beyond 32 bits", ErrInvalidTimeLog, raw, v.GetProcessDataDdi())
+		i, ok := index[keyOf(v)]
+		err := valueProblem(v)
+		if relaxed && (!ok || err != nil) {
+			continue
 		}
-		r := int32(raw)
-		values[index[keyOf(v)]] = &r
+		if err != nil {
+			return nil, err
+		}
+		r := int32(v.GetProcessDataValue()) //nolint:gosec // G115: checked by valueProblem.
+		values[i] = &r
 	}
 	for i, v := range values {
 		if v != nil {

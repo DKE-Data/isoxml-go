@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"math"
-	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -48,7 +47,7 @@ func relaxedFromFS(t *testing.T, fsys fstest.MapFS) (*efdi.TimeLogSet, *efdi.War
 
 // requireWarning checks that w holds exactly one warning, of the given
 // kind and location, whose error wraps target, and returns it.
-func requireWarning(t *testing.T, w *efdi.Warnings, want efdi.Warning, target error) efdi.Warning {
+func requireWarning(t *testing.T, w *efdi.Warnings, want efdi.Warning, target error) efdi.Warning { //nolint:gocritic // a literal per call.
 	t.Helper()
 	list := w.List()
 	require.Len(t, list, 1, "warnings:\n%s", w)
@@ -177,7 +176,10 @@ func TestRelaxed_ISOXMLDeviceDescriptionOutOfRange(t *testing.T) {
 		"DataTransferOrigin": {`DataTransferOrigin="1"`, `DataTransferOrigin="300"`, "ISO11783_TaskData DataTransferOrigin",
 			func(t *testing.T, dd *efdi.ISO11783_TaskData) { t.Helper(); assert.Zero(t, dd.GetDataTransferOrigin()) }},
 		"client NAME": {`D="A00086000DF95501"`, `D="A00086000DF9550"`, "DVC1 D",
-			func(t *testing.T, dd *efdi.ISO11783_TaskData) { t.Helper(); assert.Empty(t, dd.GetDevice()[0].GetClientName()) }},
+			func(t *testing.T, dd *efdi.ISO11783_TaskData) {
+				t.Helper()
+				assert.Empty(t, dd.GetDevice()[0].GetClientName())
+			}},
 		"DET type": {`<DET A="DET1" B="1" C="1"`, `<DET A="DET1" B="1" C="x"`, "DET1 C",
 			func(t *testing.T, dd *efdi.ISO11783_TaskData) {
 				t.Helper()
@@ -389,8 +391,8 @@ func TestRelaxed_TooManyColumnsAndWideDDIs(t *testing.T) {
 
 func TestRelaxed_RecordsThatCannotBeWrittenAreSkipped(t *testing.T) {
 	cases := map[string]*efdi.Time{
-		"no start":           {PositionStart: &efdi.Position{}},
-		"time before 1980":   {Start: timestamppb.New(time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)), PositionStart: &efdi.Position{}},
+		"no start":         {PositionStart: &efdi.Position{}},
+		"time before 1980": {Start: timestamppb.New(time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)), PositionStart: &efdi.Position{}},
 		"time beyond 65535 days": {
 			Start: timestamppb.New(time.Date(2160, 1, 1, 0, 0, 0, 0, time.UTC)), PositionStart: &efdi.Position{},
 		},
@@ -467,7 +469,8 @@ func TestRelaxed_ExportSkipsRecordsThatCannotBeMoved(t *testing.T) {
 	got, err = efdi.ReadTimeLogSetZip(bytes.NewReader(out.Bytes()), int64(out.Len()))
 	require.NoError(t, err)
 	assert.Len(t, got.TimeLogs[0].TimeLog.GetTime(), 1)
-	assert.Equal(t, 5, w.Len(), "two records of the first time log and three of the second")
+	assert.Len(t, got.TimeLogs[1].TimeLog.GetTime(), 1, "the next time log starts at the last start")
+	assert.Equal(t, 4, w.Len(), "two records of each time log")
 }
 
 func TestRelaxed_NoReadableTimeLogFails(t *testing.T) {

@@ -21,6 +21,8 @@ type layoutDecoder struct {
 	r      *bufio.Reader
 	closer io.Closer
 	offset int64
+	// ended is set after a truncated record: the file ends inside it.
+	ended bool
 }
 
 // openLayoutDecoder opens the binary file of a time log of the set.
@@ -47,11 +49,16 @@ func (d *layoutDecoder) Header() *isoxml.TimeLogHeader {
 
 // Next returns the next record with its offset in the file, or io.EOF
 // after the last one.
+// A truncated record is the last.
 func (d *layoutDecoder) Next() (*isoxml.TimeLogRecord, error) {
+	if d.ended {
+		return nil, io.EOF
+	}
 	rec, err := isoxml.NewTimeLogDecoder(d.header, d.r).Next()
 	if err != nil {
 		return nil, err //nolint:wrapcheck // io.EOF and the decoder's errors pass through.
 	}
+	d.ended = rec.Issue == isoxml.TimeLogIssueTruncated
 	rec.Offset = d.offset
 	d.offset += recordSize(d.header.Logged, len(rec.Values))
 	return rec, nil

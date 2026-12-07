@@ -107,37 +107,41 @@ func ReadTimeLogSetZip(r io.ReaderAt, size int64, opts ...ReadOption) (*TimeLogS
 		if !isDD {
 			entries++
 		}
-		data, err := readEntry(f, cfg.maxBytes > 0, &remaining)
+		err := set.readEntry(f, isDD, cfg.maxBytes > 0, &remaining)
+		if err != nil && !errors.Is(err, ErrSetTooLarge) {
+			err = cfg.relax.skip(err, Warning{Kind: WarningSkippedEntry, File: f.Name})
+		}
 		if err != nil {
-			if errors.Is(err, ErrSetTooLarge) {
-				return nil, err
-			}
-			if err := cfg.relax.skip(err, Warning{Kind: WarningSkippedEntry, File: f.Name}); err != nil {
-				return nil, err
-			}
-			continue
+			return nil, err
 		}
-		var m proto.Message = &TimeLog{}
-		if isDD {
-			m = &ISO11783_TaskData{}
-		}
-		if err := proto.Unmarshal(data, m); err != nil {
-			err = fmt.Errorf("efdi: %s: %w", f.Name, err)
-			if err := cfg.relax.skip(err, Warning{Kind: WarningSkippedEntry, File: f.Name}); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if isDD {
-			set.DeviceDescription = m.(*ISO11783_TaskData) //nolint:forcetypeassert // made above.
-			continue
-		}
-		set.TimeLogs = append(set.TimeLogs, &TimeLogFile{Name: f.Name, TimeLog: m.(*TimeLog)}) //nolint:forcetypeassert // made above.
 	}
 	if cfg.relax.relaxed() && entries > 0 && len(set.TimeLogs) == 0 {
 		return nil, cfg.relax.fail()
 	}
 	return set, nil
+}
+
+// readEntry reads an entry of the zip into the set: the device
+// description or a time log.
+func (s *TimeLogSet) readEntry(f *zip.File, isDD, limited bool, remaining *int64) error {
+	data, err := readEntry(f, limited, remaining)
+	if err != nil {
+		return err
+	}
+	if isDD {
+		dd := &ISO11783_TaskData{}
+		if err := proto.Unmarshal(data, dd); err != nil {
+			return fmt.Errorf("efdi: %s: %w", f.Name, err)
+		}
+		s.DeviceDescription = dd
+		return nil
+	}
+	tl := &TimeLog{}
+	if err := proto.Unmarshal(data, tl); err != nil {
+		return fmt.Errorf("efdi: %s: %w", f.Name, err)
+	}
+	s.TimeLogs = append(s.TimeLogs, &TimeLogFile{Name: f.Name, TimeLog: tl})
+	return nil
 }
 
 func readEntry(f *zip.File, limited bool, remaining *int64) ([]byte, error) {

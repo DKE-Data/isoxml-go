@@ -399,7 +399,9 @@ func (l *convertedTimeLog) resolveColumns(
 
 // resolveColumn sets the column of the ith DLV and returns the device
 // element it refers to.
-func resolveColumn(c *timeLogColumn, dlv *isoxml.DataLogValue, ddi uint16, i int, dets map[string]deviceElementRef) (deviceElementRef, error) {
+func resolveColumn(
+	c *timeLogColumn, dlv *isoxml.DataLogValue, ddi uint16, i int, dets map[string]deviceElementRef,
+) (deviceElementRef, error) {
 	ref, ok := dets[dlv.DeviceElementIdRef]
 	if !ok {
 		return ref, fmt.Errorf("%w: DLV %d refers to device element %q", ErrInvalidReference, i, dlv.DeviceElementIdRef)

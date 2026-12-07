@@ -93,47 +93,7 @@ func (s *TimeLogStream) ExportZip(ctx context.Context, w io.Writer, opts ExportO
 		return err
 	}
 	zw := zip.NewWriter(w)
-	if plan.deviceDescription != nil {
-		if err := writeEntry(zw, DeviceDescriptionName, plan.deviceDescription); err != nil {
-			return err
-		}
-	}
-	var (
-		entry *timeLogWriter
-		name  string
-	)
-	finish := func() error {
-		if entry == nil {
-			return nil
-		}
-		if err := entry.close(); err != nil {
-			return fmt.Errorf("efdi: %s: %w", name, err)
-		}
-		return nil
-	}
-	err = plan.run(ctx, func(n string, head *TimeLog) error {
-		if err := finish(); err != nil {
-			return err
-		}
-		name = n
-		ew, err := zw.Create(name)
-		if err == nil {
-			entry, err = newTimeLogWriter(ew, head)
-		}
-		if err != nil {
-			return fmt.Errorf("efdi: %s: %w", name, err)
-		}
-		return nil
-	}, func(t *Time) error {
-		if err := entry.write(t); err != nil {
-			return fmt.Errorf("efdi: %s: %w", name, err)
-		}
-		return nil
-	})
-	if err == nil {
-		err = finish()
-	}
-	if err != nil {
+	if err := plan.writeEntries(ctx, zw); err != nil {
 		return err
 	}
 	if plan.skipped > 0 && plan.moved == 0 {
@@ -382,4 +342,50 @@ func normalize(s, n int64) (sec, nanos int64) {
 		sec--
 	}
 	return sec, nanos
+}
+
+// writeEntries writes the device description and the time logs of the
+// plan to zw.
+func (p *exportPlan) writeEntries(ctx context.Context, zw *zip.Writer) error {
+	if p.deviceDescription != nil {
+		if err := writeEntry(zw, DeviceDescriptionName, p.deviceDescription); err != nil {
+			return err
+		}
+	}
+	var (
+		entry *timeLogWriter
+		name  string
+	)
+	finish := func() error {
+		if entry == nil {
+			return nil
+		}
+		if err := entry.close(); err != nil {
+			return fmt.Errorf("efdi: %s: %w", name, err)
+		}
+		return nil
+	}
+	err := p.run(ctx, func(n string, head *TimeLog) error {
+		if err := finish(); err != nil {
+			return err
+		}
+		name = n
+		ew, err := zw.Create(name)
+		if err == nil {
+			entry, err = newTimeLogWriter(ew, head)
+		}
+		if err != nil {
+			return fmt.Errorf("efdi: %s: %w", name, err)
+		}
+		return nil
+	}, func(t *Time) error {
+		if err := entry.write(t); err != nil {
+			return fmt.Errorf("efdi: %s: %w", name, err)
+		}
+		return nil
+	})
+	if err == nil {
+		err = finish()
+	}
+	return err
 }

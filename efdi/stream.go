@@ -187,33 +187,14 @@ func StreamTimeLogSetZip(ctx context.Context, r io.ReaderAt, size int64, opts ..
 		if !isDD && !strings.HasSuffix(base, ".bin") {
 			continue
 		}
-		var err error
-		if isDD {
-			var data []byte
-			data, err = readEntry(f, budget.limited, &budget.remaining)
-			if err == nil {
-				dd := &ISO11783_TaskData{}
-				if err = proto.Unmarshal(data, dd); err == nil {
-					set.DeviceDescription = dd
-				} else {
-					err = fmt.Errorf("efdi: %s: %w", f.Name, err)
-				}
-			}
-		} else {
+		if !isDD {
 			entries++
-			var src *TimeLogSource
-			src, err = newTimeLogSource(ctx, f.Name, func() (io.ReadCloser, error) { return f.Open() }, budget)
-			if err == nil {
-				set.TimeLogs = append(set.TimeLogs, src)
-			}
 		}
-		if err == nil {
-			continue
+		err := set.openEntry(ctx, f, isDD, budget)
+		if err != nil && !errors.Is(err, ErrSetTooLarge) && ctx.Err() == nil {
+			err = cfg.relax.skip(err, Warning{Kind: WarningSkippedEntry, File: f.Name})
 		}
-		if errors.Is(err, ErrSetTooLarge) || ctx.Err() != nil {
-			return nil, err
-		}
-		if err := cfg.relax.skip(err, Warning{Kind: WarningSkippedEntry, File: f.Name}); err != nil {
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -221,6 +202,29 @@ func StreamTimeLogSetZip(ctx context.Context, r io.ReaderAt, size int64, opts ..
 		return nil, cfg.relax.fail()
 	}
 	return set, nil
+}
+
+// openEntry reads the device description, or opens a time log, of the
+// zip entry f.
+func (s *TimeLogStream) openEntry(ctx context.Context, f *zip.File, isDD bool, budget *byteBudget) error {
+	if !isDD {
+		src, err := newTimeLogSource(ctx, f.Name, func() (io.ReadCloser, error) { return f.Open() }, budget)
+		if err != nil {
+			return err
+		}
+		s.TimeLogs = append(s.TimeLogs, src)
+		return nil
+	}
+	data, err := readEntry(f, budget.limited, &budget.remaining)
+	if err != nil {
+		return err
+	}
+	dd := &ISO11783_TaskData{}
+	if err := proto.Unmarshal(data, dd); err != nil {
+		return fmt.Errorf("efdi: %s: %w", f.Name, err)
+	}
+	s.DeviceDescription = dd
+	return nil
 }
 
 // NewTimeLogSource returns a time log for a TimeLogStream whose encoded
