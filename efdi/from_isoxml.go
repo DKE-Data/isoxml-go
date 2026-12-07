@@ -2,6 +2,7 @@ package efdi
 
 import (
 	"cmp"
+	"context"
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
@@ -65,14 +66,44 @@ const ddiPGN = 0xDFFE
 // keeps their order in TASKDATA.XML.
 //
 // The result holds every record in memory, about 25 times the size of the
-// binary files; limit the size of untrusted uploads before converting.
-// The values of one column share one UID message: clone it before
-// changing it.
+// binary files; StreamTaskDataSet converts without holding them. The
+// values of one column share one UID message: clone it before changing
+// it.
 //
 // Like IO-Tool, the device description leaves the property of every
 // device process data (DPD C) unset: IO-Tool's reader asks for it with the
 // wrong type and gets 0.
 func FromTaskDataSet(set *isoxml.TaskDataSet, loc *time.Location) (*TimeLogSet, error) {
+	stream, err := StreamTaskDataSet(context.Background(), set, loc)
+	if err != nil {
+		return nil, err
+	}
+	out := &TimeLogSet{DeviceDescription: stream.DeviceDescription}
+	for _, src := range stream.TimeLogs {
+		tl := &TimeLog{Filename: src.Filename(), Time: make([]*Time, 0, src.Len())}
+		err := src.eachRecord(context.Background(), func(t *Time) error {
+			tl.Time = append(tl.Time, t)
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		out.TimeLogs = append(out.TimeLogs, &TimeLogFile{Name: src.Name, TimeLog: tl})
+	}
+	return out, nil
+}
+
+// StreamTaskDataSet converts the time logs of an ISOXML transfer set to an
+// EFDI time log set for streaming: TimeLogStream.ExportZip writes the zip
+// that FromTaskDataSet, TimeLogSet.Export and WriteZip write, holding one
+// record at a time instead of all of them. It fails where FromTaskDataSet
+// fails: it reads every time log once to check and count its records, and
+// again whenever it is written. It checks ctx before every RecordBatch
+// records.
+//
+// The set must stay readable while the stream is used; the readers of
+// package isoxml read time log files only when they are opened.
+func StreamTaskDataSet(ctx context.Context, set *isoxml.TaskDataSet, loc *time.Location) (*TimeLogStream, error) {
 	if loc == nil {
 		return nil, fmt.Errorf("%w: time log records", isoxml.ErrNoTimezone)
 	}
@@ -84,47 +115,47 @@ func FromTaskDataSet(set *isoxml.TaskDataSet, loc *time.Location) (*TimeLogSet, 
 		}
 	}
 
-	logs, err := convertTimeLogs(set, dets, loc)
+	logs, err := convertTimeLogs(ctx, set, dets, loc)
 	if err != nil {
 		return nil, err
 	}
 
 	seen := map[string]bool{}
 	for _, l := range logs {
-		if seen[l.file.Name] {
-			return nil, fmt.Errorf("%w: %s", ErrDuplicateTimeLog, l.file.Name)
+		if seen[l.src.Name] {
+			return nil, fmt.Errorf("%w: %s", ErrDuplicateTimeLog, l.src.Name)
 		}
-		seen[l.file.Name] = true
+		seen[l.src.Name] = true
 	}
 
 	devices := td.Device
 	if len(logs) == 1 {
 		l := logs[0]
 		if l.refErr != nil {
-			return nil, fmt.Errorf("efdi: %s: %w", l.file.TimeLog.GetFilename(), l.refErr)
+			return nil, fmt.Errorf("efdi: %s: %w", l.src.Filename(), l.refErr)
 		}
 		if len(l.devices) > 0 {
 			devices = slices.DeleteFunc(slices.Clone(td.Device), func(d *isoxml.Device) bool { return !slices.Contains(l.devices, d) })
 		}
 	} else {
 		slices.SortStableFunc(logs, func(a, b *convertedTimeLog) int {
-			return cmp.Compare(a.file.TimeLog.GetFilename(), b.file.TimeLog.GetFilename())
+			return cmp.Compare(a.src.Filename(), b.src.Filename())
 		})
 	}
 	dd, err := deviceDescription(td, devices)
 	if err != nil {
 		return nil, err
 	}
-	out := &TimeLogSet{DeviceDescription: dd}
+	out := &TimeLogStream{DeviceDescription: dd}
 	for _, l := range logs {
-		out.TimeLogs = append(out.TimeLogs, l.file)
+		out.TimeLogs = append(out.TimeLogs, l.src)
 	}
 	return out, nil
 }
 
-// convertTimeLogs converts the time logs of the set in document order.
+// convertTimeLogs checks the time logs of the set in document order.
 func convertTimeLogs(
-	set *isoxml.TaskDataSet, dets map[string]deviceElementRef, loc *time.Location,
+	ctx context.Context, set *isoxml.TaskDataSet, dets map[string]deviceElementRef, loc *time.Location,
 ) ([]*convertedTimeLog, error) {
 	var logs []*convertedTimeLog
 	for _, ref := range set.BinaryFiles() {
@@ -138,7 +169,7 @@ func convertTimeLogs(
 		if err != nil {
 			return nil, fmt.Errorf("efdi: %s: %w", ref.Name, err)
 		}
-		l, err := convertTimeLog(ref.Name, dec, dets, loc)
+		l, err := checkTimeLog(ctx, set, ref, dec, dets, loc)
 		if cerr := dec.Close(); err == nil && cerr != nil {
 			err = cerr
 		}
@@ -156,7 +187,7 @@ type deviceElementRef struct {
 }
 
 type convertedTimeLog struct {
-	file *TimeLogFile
+	src *TimeLogSource
 	// devices are those the DLVs refer to.
 	devices []*isoxml.Device
 	// refErr is set when a DLV refers to a missing device element.
@@ -173,17 +204,35 @@ type timeLogColumn struct {
 	err error
 }
 
-func convertTimeLog(
-	name string, dec *isoxml.TimeLogDecoder, dets map[string]deviceElementRef, loc *time.Location,
+// checkTimeLog reads the records of a time log as IO-Tool converts them,
+// and returns it with the number of records it converts and a source that
+// converts them anew on each read.
+func checkTimeLog(
+	ctx context.Context, set *isoxml.TaskDataSet, ref isoxml.BinaryFileReference, dec *isoxml.TimeLogDecoder,
+	dets map[string]deviceElementRef, loc *time.Location,
 ) (*convertedTimeLog, error) {
 	h := dec.Header()
-	l := &convertedTimeLog{file: &TimeLogFile{Name: name + ".bin", TimeLog: &TimeLog{Filename: name}}}
+	l := &convertedTimeLog{}
 	columns := l.resolveColumns(h, dets)
+	src := &TimeLogSource{Name: ref.Name + ".bin", head: &TimeLog{Filename: ref.Name}, owned: true}
+	src.open = func() (recordReader, error) {
+		d, err := set.OpenTimeLog(&ref)
+		if err != nil {
+			return nil, fmt.Errorf("efdi: %s: %w", ref.Name, err)
+		}
+		return &tlgRecords{name: ref.Name, dec: d, columns: columns, refErr: l.refErr, loc: loc}, nil
+	}
+	l.src = src
 
 	// After the last convertible record, the rest is read only to find a
 	// record with a time, which Java requires.
 	converting, timed := true, false
-	for converting || !timed {
+	for i := 0; converting || !timed; i++ {
+		if i%RecordBatch == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		rec, err := dec.Next()
 		if errors.Is(err, io.EOF) {
 			break
@@ -195,16 +244,52 @@ func convertTimeLog(
 		if converting = converting && convertible(rec, h, columns, l.refErr); !converting {
 			continue
 		}
-		t, err := convertRecord(rec, columns, loc)
-		if err != nil {
+		if _, err := rec.Time.Time(loc); err != nil {
 			return nil, err
 		}
-		l.file.TimeLog.Time = append(l.file.TimeLog.Time, t)
+		src.n++
 	}
 	if !timed {
 		return nil, fmt.Errorf("%w: no record with a time", ErrInvalidTimeLog)
 	}
 	return l, nil
+}
+
+// tlgRecords converts the records of a time log up to the first that
+// IO-Tool does not convert.
+type tlgRecords struct {
+	name    string
+	dec     *isoxml.TimeLogDecoder
+	columns []timeLogColumn
+	refErr  error
+	loc     *time.Location
+	done    bool
+}
+
+func (r *tlgRecords) next() (*Time, error) {
+	if r.done {
+		return nil, io.EOF
+	}
+	rec, err := r.dec.Next()
+	if err == nil && !convertible(rec, r.dec.Header(), r.columns, r.refErr) {
+		err = io.EOF
+	}
+	var t *Time
+	if err == nil {
+		t, err = convertRecord(rec, r.columns, r.loc)
+	}
+	if err != nil {
+		r.done = true
+		if errors.Is(err, io.EOF) {
+			return nil, io.EOF
+		}
+		return nil, fmt.Errorf("efdi: %s: %w", r.name, err)
+	}
+	return t, nil
+}
+
+func (r *tlgRecords) close() error {
+	return r.dec.Close()
 }
 
 const gpsUTC = isoxml.PositionFieldGPSUTCTime | isoxml.PositionFieldGPSUTCDate

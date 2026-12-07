@@ -2,6 +2,7 @@ package efdi
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
@@ -29,8 +30,14 @@ var errRecordTimeRange = errors.New("record time outside the range of java.time.
 // WriteISOXMLZip converts the set to an ISOXML transfer set and writes it
 // as a zip; see WriteISOXML.
 func (s *TimeLogSet) WriteISOXMLZip(w io.Writer) error {
+	return s.Stream().WriteISOXMLZip(context.Background(), w)
+}
+
+// WriteISOXMLZip converts the set to an ISOXML transfer set and writes it
+// as a zip; see WriteISOXML.
+func (s *TimeLogStream) WriteISOXMLZip(ctx context.Context, w io.Writer) error {
 	sw := isoxml.NewZipSetWriter(w)
-	if err := s.WriteISOXML(sw); err != nil {
+	if err := s.WriteISOXML(ctx, sw); err != nil {
 		return err
 	}
 	return sw.Close()
@@ -81,7 +88,19 @@ func (s *TimeLogSet) WriteISOXMLZip(w io.Writer) error {
 // java.time.Instant (Java ends the binary file before it), or a coordinate
 // outside ±214.7483647 degrees or not a number (Java stores it cut to the
 // int range, as nonsense).
+//
+// The set's records are all in memory; TimeLogStream.WriteISOXML writes
+// the same files holding one record at a time.
 func (s *TimeLogSet) WriteISOXML(w *isoxml.SetWriter) error {
+	return s.Stream().WriteISOXML(context.Background(), w)
+}
+
+// WriteISOXML writes the files that TimeLogSet.WriteISOXML writes, and
+// fails where it fails, but reads the records one at a time: each time log
+// twice, first to learn its value columns and then to write it. It checks
+// ctx before every RecordBatch records. On an error, part of the set may
+// be written.
+func (s *TimeLogStream) WriteISOXML(ctx context.Context, w *isoxml.SetWriter) error {
 	dd := s.DeviceDescription
 	if dd == nil {
 		return ErrNoDeviceDescription
@@ -99,9 +118,9 @@ func (s *TimeLogSet) WriteISOXML(w *isoxml.SetWriter) error {
 		deviceName.WriteString(d.GetDeviceDesignator())
 		deviceName.WriteByte('_')
 	}
-	for _, f := range s.TimeLogs {
-		if err := b.writeTimeLog(w, f.TimeLog, deviceName.String()); err != nil {
-			return fmt.Errorf("%s: %w", f.Name, err)
+	for _, src := range s.TimeLogs {
+		if err := b.writeTimeLog(ctx, w, src, deviceName.String()); err != nil {
+			return fmt.Errorf("%s: %w", src.Name, err)
 		}
 	}
 	return w.WriteTaskData(td)
@@ -460,12 +479,15 @@ const (
 	statusSimulated = 8
 )
 
-func (b *isoxmlBuilder) writeTimeLog(w *isoxml.SetWriter, tl *TimeLog, deviceName string) error {
-	times := tl.GetTime()
-	if len(times) == 0 {
+func (b *isoxmlBuilder) writeTimeLog(ctx context.Context, w *isoxml.SetWriter, src *TimeLogSource, deviceName string) error {
+	if src.Len() == 0 {
 		return nil
 	}
-	epochDay := times[0].GetStart().GetSeconds() / secondsInDay
+	l, err := b.scanTimeLog(ctx, src)
+	if err != nil {
+		return err
+	}
+	epochDay := l.firstStart / secondsInDay
 	if epochDay < javaMinDay || epochDay > javaMaxDay {
 		return nil // Java fails before it adds the task.
 	}
@@ -486,8 +508,7 @@ func (b *isoxmlBuilder) writeTimeLog(w *isoxml.SetWriter, tl *TimeLog, deviceNam
 		TimeLog:        []*isoxml.TimeLog{tlg},
 	})
 
-	l, ok := b.scanTimeLog(times)
-	if !ok {
+	if !l.ok {
 		return nil
 	}
 	tlg.Filelength = l.length
@@ -500,15 +521,19 @@ func (b *isoxmlBuilder) writeTimeLog(w *isoxml.SetWriter, tl *TimeLog, deviceNam
 	if err != nil {
 		return err
 	}
-	for _, t := range times {
+	err = src.eachRecord(ctx, func(t *Time) error {
 		rec, err := timeLogRecord(t, header, l.index)
 		if err == nil {
 			err = enc.Encode(rec)
 		}
 		if err != nil {
-			_ = enc.Close() // the encode error is the one to report.
 			return fmt.Errorf("%w: %w", ErrInvalidTimeLog, err)
 		}
+		return nil
+	})
+	if err != nil {
+		_ = enc.Close() // the first error is the one to report.
+		return err
 	}
 	return enc.Close()
 }
@@ -516,6 +541,11 @@ func (b *isoxmlBuilder) writeTimeLog(w *isoxml.SetWriter, tl *TimeLog, deviceNam
 // timeLogLayout is what Java learns from the records of a time log before
 // it writes them.
 type timeLogLayout struct {
+	// firstStart is the start of the first record in epoch seconds.
+	firstStart int64
+	// ok is false where Java fails: on a device element that the
+	// description lacks, or a file length beyond the TLG B range.
+	ok         bool
 	columns    []valueColumn
 	index      map[int32]int
 	positionUp bool
@@ -523,13 +553,16 @@ type timeLogLayout struct {
 	length     uint64
 }
 
-// scanTimeLog returns the layout of the records, or false where Java
-// fails: on a device element that the description lacks, or a file length
-// beyond the TLG B range.
-func (b *isoxmlBuilder) scanTimeLog(times []*Time) (*timeLogLayout, bool) {
-	l := &timeLogLayout{index: map[int32]int{}, status: statusSimulated}
-	var dlvCount int64
-	for _, t := range times {
+// scanTimeLog reads the records of a non-empty time log and returns their
+// layout.
+func (b *isoxmlBuilder) scanTimeLog(ctx context.Context, src *TimeLogSource) (*timeLogLayout, error) {
+	l := &timeLogLayout{index: map[int32]int{}, status: statusSimulated, ok: true}
+	var count, dlvCount int64
+	err := src.eachRecord(ctx, func(t *Time) error {
+		if count == 0 {
+			l.firstStart = t.GetStart().GetSeconds()
+		}
+		count++
 		pos := t.GetPositionStart()
 		l.positionUp = l.positionUp || pos.GetPositionUp() != 0
 		if s := int32(pos.GetPositionStatus()); positionStatuses[s] {
@@ -544,22 +577,28 @@ func (b *isoxmlBuilder) scanTimeLog(times []*Time) (*timeLogLayout, bool) {
 			n := v.GetDeviceElementIdRef().GetNumber()
 			det := b.dets[n]
 			if n == 0 || det == nil {
-				return nil, false
+				l.ok = false
+				return errStop
 			}
 			l.index[key] = len(l.columns)
 			l.columns = append(l.columns, valueColumn{ddi: v.GetProcessDataDdi(), det: det})
 		}
+		return nil
+	})
+	if err != nil || !l.ok {
+		return l, err
 	}
 	size := recordSize
 	if l.positionUp {
 		size = recordSizeUp
 	}
-	length := int64(len(times))*int64(size) + dlvCount*valueSize
+	length := count*int64(size) + dlvCount*valueSize
 	if length > maxFileSize {
-		return nil, false
+		l.ok = false
+		return l, nil
 	}
 	l.length = uint64(length)
-	return l, true
+	return l, nil
 }
 
 // columnKey is how Java tells the columns of a time log apart.
