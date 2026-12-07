@@ -31,8 +31,9 @@ const (
 	memoryPeakBound = 16 << 20
 )
 
-// TestStream_BoundedMemory converts a generated ISOXML set with at least
-// 200 MiB of binary time logs to EFDI, and the result back to ISOXML,
+// TestStream_BoundedMemory converts a generated ISOXML zip with at least
+// 200 MiB of binary time logs to EFDI, exporting it with Skip and
+// ReplaceTime, and the result back to ISOXML,
 // through the streaming functions, and checks that the live heap stays
 // under memoryPeakBound in both directions. The in-memory functions need
 // about 25 times the time log size, here 5 GiB.
@@ -44,26 +45,26 @@ func TestStream_BoundedMemory(t *testing.T) {
 		t.Skip("converts 200 MiB; runs without -short and without -race")
 	}
 	dir := t.TempDir()
-	isoxmlDir := filepath.Join(dir, "isoxml")
 	header := largeHeader(t, memoryValues)
 	recordSize := 6 + 8 + 1 + memoryValues*5 // time, north and east, count, values
 	records := memoryTimeLogBytes/memoryTimeLogs/recordSize + 1
-	w, err := isoxml.NewDirSetWriter(isoxmlDir)
-	require.NoError(t, err)
-	writeLargeSet(t, w, memoryTimeLogs, records, header)
-	require.NoError(t, w.Close())
-	require.GreaterOrEqual(t, dirSize(t, isoxmlDir, ".BIN"), int64(memoryTimeLogBytes))
+	isoxmlZip, isoxmlSize := writeLargeZip(t, filepath.Join(dir, "set.isoxml.zip"), records, header)
+	require.GreaterOrEqual(t, uncompressedTimeLogBytes(t, isoxmlZip, isoxmlSize, ".BIN"), uint64(memoryTimeLogBytes))
 
+	// The export moves the records, which copies none of them, and skips
+	// some, which counts them first.
 	efdiPath := filepath.Join(dir, "set.efdi.zip")
+	replace := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	opts := efdi.ExportOptions{Skip: 1000, ReplaceTime: &replace}
 	peak := peakLiveHeap(t, func() {
-		set, err := isoxml.ReadTaskDataSetDir(isoxmlDir)
+		set, err := isoxml.ReadTaskDataSetZip(isoxmlZip, isoxmlSize)
 		require.NoError(t, err)
 		stream, err := efdi.StreamTaskDataSet(t.Context(), set, time.UTC)
 		require.NoError(t, err)
 		out, err := os.Create(efdiPath)
 		require.NoError(t, err)
 		defer out.Close()
-		require.NoError(t, stream.ExportZip(t.Context(), out, efdi.ExportOptions{}))
+		require.NoError(t, stream.ExportZip(t.Context(), out, opts))
 		require.NoError(t, out.Close())
 	})
 	t.Logf("ISOXML to EFDI: peak live heap %.1f MiB", float64(peak)/(1<<20))
@@ -74,7 +75,7 @@ func TestStream_BoundedMemory(t *testing.T) {
 	defer in.Close()
 	info, err := in.Stat()
 	require.NoError(t, err)
-	efdiBytes := uncompressedTimeLogBytes(t, in, info.Size())
+	efdiBytes := uncompressedTimeLogBytes(t, in, info.Size(), ".bin")
 	t.Logf("EFDI time logs: %.0f MiB, %.0f MiB as a zip", float64(efdiBytes)/(1<<20), float64(info.Size())/(1<<20))
 	require.GreaterOrEqual(t, efdiBytes, uint64(memoryTimeLogBytes))
 	peak = peakLiveHeap(t, func() {
@@ -132,29 +133,30 @@ func peakLiveHeap(t *testing.T, fn func()) uint64 {
 	return peak
 }
 
-func dirSize(t *testing.T, dir, ext string) int64 {
+// writeLargeZip writes a generated ISOXML set as a zip file, as IO-Tool
+// stores uploads, and returns it opened with its size.
+func writeLargeZip(t *testing.T, path string, records int, header *isoxml.TimeLogHeader) (f *os.File, size int64) {
 	t.Helper()
-	entries, err := os.ReadDir(dir)
+	f, err := os.Create(path)
 	require.NoError(t, err)
-	var n int64
-	for _, e := range entries {
-		if filepath.Ext(e.Name()) != ext {
-			continue
-		}
-		info, err := e.Info()
-		require.NoError(t, err)
-		n += info.Size()
-	}
-	return n
+	t.Cleanup(func() { _ = f.Close() })
+	w := isoxml.NewZipSetWriter(f)
+	writeLargeSet(t, w, memoryTimeLogs, records, header)
+	require.NoError(t, w.Close())
+	size, err = f.Seek(0, io.SeekCurrent)
+	require.NoError(t, err)
+	return f, size
 }
 
-func uncompressedTimeLogBytes(t *testing.T, r io.ReaderAt, size int64) uint64 {
+// uncompressedTimeLogBytes sums the sizes of the zip entries whose names
+// end in ext, but the EFDI device description.
+func uncompressedTimeLogBytes(t *testing.T, r io.ReaderAt, size int64, ext string) uint64 {
 	t.Helper()
 	zr, err := zip.NewReader(r, size)
 	require.NoError(t, err)
 	var n uint64
 	for _, f := range zr.File {
-		if f.Name != efdi.DeviceDescriptionName {
+		if filepath.Ext(f.Name) == ext && f.Name != efdi.DeviceDescriptionName {
 			n += f.UncompressedSize64
 		}
 	}

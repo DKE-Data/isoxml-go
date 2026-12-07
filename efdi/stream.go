@@ -37,7 +37,9 @@ type TimeLogStream struct {
 }
 
 // TimeLogSource is a time log of a TimeLogStream: its zip entry name, its
-// fields other than the records, and a way to read its records.
+// fields other than the records, and a way to read its records. Its zero
+// value cannot be read; NewTimeLogSource and the Stream functions make
+// usable ones.
 type TimeLogSource struct {
 	// Name is the zip entry name, such as "TLG00001.bin".
 	Name string
@@ -221,7 +223,8 @@ func newTimeLogSource(ctx context.Context, name string, open func() (io.ReadClos
 		return nil, fmt.Errorf("efdi: %s: %w", name, err)
 	}
 	defer rc.Close() // read-only; a close error after a complete read changes nothing.
-	d := newTimeLogWireReader(&budgetReader{r: rc, budget: budget, name: name}, true)
+	br := &budgetReader{r: rc, budget: budget, name: name}
+	d := newTimeLogWireReader(br, true)
 	var record Time
 	for {
 		if src.n%RecordBatch == 0 {
@@ -238,10 +241,7 @@ func newTimeLogSource(ctx context.Context, name string, open func() (io.ReadClos
 			err = proto.Unmarshal(b, &record)
 		}
 		if err != nil {
-			if errors.Is(err, ErrSetTooLarge) {
-				return nil, err
-			}
-			return nil, fmt.Errorf("efdi: %s: %w", name, err)
+			return nil, entryError(name, br, err)
 		}
 		src.n++
 	}
@@ -249,6 +249,23 @@ func newTimeLogSource(ctx context.Context, name string, open func() (io.ReadClos
 		return nil, fmt.Errorf("efdi: %s: %w", name, err)
 	}
 	return src, nil
+}
+
+// entryError returns the error of a time log entry that failed with err
+// before its end, as ReadTimeLogSetZip, which reads a whole entry before it
+// decodes it, reports it: a read error of the rest of the entry, the size
+// limit, or else err.
+func entryError(name string, br *budgetReader, err error) error {
+	if errors.Is(err, ErrSetTooLarge) {
+		return err
+	}
+	if _, rerr := io.Copy(io.Discard, br); rerr != nil {
+		err = rerr
+	}
+	if errors.Is(err, ErrSetTooLarge) {
+		return err
+	}
+	return fmt.Errorf("efdi: %s: %w", name, err)
 }
 
 // byteBudget is what remains of the bytes WithMaxBytes allows.

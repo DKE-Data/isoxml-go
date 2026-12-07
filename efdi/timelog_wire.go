@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"math"
 
@@ -135,7 +134,7 @@ func (d *timeLogWireReader) readValue(num protowire.Number, typ protowire.Type, 
 // readGroup reads the fields of a group and its end tag, as readValue
 // reads a field.
 func (d *timeLogWireReader) readGroup(num protowire.Number, keep bool, depth int) error {
-	if depth >= maxGroupDepth {
+	if depth > maxGroupDepth {
 		return errWireFormat
 	}
 	for {
@@ -181,10 +180,10 @@ func (d *timeLogWireReader) headFields() (*TimeLog, error) {
 }
 
 // wireError reports the end of the input inside a field as invalid wire
-// format, and passes other errors through.
+// format, as proto.Unmarshal does, and passes other errors through.
 func wireError(err error) error {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return fmt.Errorf("%w: %w", errWireFormat, io.ErrUnexpectedEOF)
+		return errWireFormat
 	}
 	return err
 }

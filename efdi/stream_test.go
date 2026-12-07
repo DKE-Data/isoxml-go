@@ -2,6 +2,7 @@ package efdi_test
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/DKE-Data/isoxml-go/efdi"
 )
@@ -76,4 +78,40 @@ func assertSameError(t *testing.T, memErr, streamErr error) bool {
 	require.Error(t, streamErr, "the in-memory function fails with %v", memErr)
 	assert.Equal(t, memErr.Error(), streamErr.Error())
 	return true
+}
+
+func TestStreamTimeLogSetZip_SizeLimitBeforeInvalidData(t *testing.T) {
+	// An invalid tag, then more bytes than the limit allows: the limit
+	// counts first, as ReadTimeLogSetZip reads an entry before decoding it.
+	entry := append([]byte{0x07}, make([]byte, 20000)...)
+	data := zipOf(t, map[string][]byte{"TLG00001.bin": entry}, "TLG00001.bin")
+	_, memErr := efdi.ReadTimeLogSetZip(bytes.NewReader(data), int64(len(data)), efdi.WithMaxBytes(10000))
+	require.ErrorIs(t, memErr, efdi.ErrSetTooLarge)
+	_, err := efdi.StreamTimeLogSetZip(t.Context(), bytes.NewReader(data), int64(len(data)), efdi.WithMaxBytes(10000))
+	assertSameError(t, memErr, err)
+}
+
+func TestExportZip_InvalidTimeBeforeDuplicateNames(t *testing.T) {
+	// Two time logs with the same Filename, whose moved records leave the
+	// Timestamp range: Export fails on the time before WriteZip finds the
+	// names.
+	start := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	log := func() *efdi.TimeLog {
+		return &efdi.TimeLog{Filename: "TLG", Time: []*efdi.Time{
+			{Start: timestamppb.New(start)}, {Start: timestamppb.New(start.Add(48 * time.Hour))},
+		}}
+	}
+	set := &efdi.TimeLogSet{
+		DeviceDescription: &efdi.ISO11783_TaskData{},
+		TimeLogs:          []*efdi.TimeLogFile{{Name: "a.bin", TimeLog: log()}, {Name: "b.bin", TimeLog: log()}},
+	}
+	replace := time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+	opts := efdi.ExportOptions{ReplaceTime: &replace}
+	_, memErr := set.Export(opts)
+	require.ErrorIs(t, memErr, efdi.ErrInvalidTimeLog)
+	assertSameError(t, memErr, set.Stream().ExportZip(t.Context(), io.Discard, opts))
+
+	// Without the invalid time, the names fail.
+	opts.ReplaceTime = &start
+	require.ErrorIs(t, set.Stream().ExportZip(t.Context(), io.Discard, opts), efdi.ErrDuplicateTimeLog)
 }

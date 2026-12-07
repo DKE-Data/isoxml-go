@@ -83,7 +83,7 @@ func (s *TimeLogStream) ExportZip(ctx context.Context, w io.Writer, opts ExportO
 	if err != nil {
 		return err
 	}
-	if err := plan.checkNames(); err != nil {
+	if err := plan.checkNames(ctx); err != nil {
 		return err
 	}
 	zw := zip.NewWriter(w)
@@ -202,8 +202,21 @@ func (s *TimeLogStream) exportPlan(opts ExportOptions) (*exportPlan, error) {
 }
 
 // checkNames fails with ErrDuplicateTimeLog where two entries of the zip
-// would have the same name, as WriteZip does.
-func (p *exportPlan) checkNames() error {
+// would have the same name, as WriteZip does. Export, which moves the
+// records before WriteZip checks the names, reports an invalid time first,
+// so checkNames then moves them without writing.
+func (p *exportPlan) checkNames(ctx context.Context) error {
+	err := p.duplicateName()
+	if err == nil || p.replace == nil {
+		return err
+	}
+	if merr := p.run(ctx, func(string, *TimeLog) error { return nil }, func(*Time) error { return nil }); merr != nil {
+		return merr
+	}
+	return err
+}
+
+func (p *exportPlan) duplicateName() error {
 	names := map[string]bool{}
 	if p.deviceDescription != nil {
 		names[DeviceDescriptionName] = true

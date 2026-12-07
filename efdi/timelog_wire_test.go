@@ -91,6 +91,23 @@ func TestTimeLogWireReader_DecodesAsProtoUnmarshal(t *testing.T) {
 	}
 }
 
+// TestTimeLogWireReader_GroupDepth checks that the reader follows unknown
+// groups exactly as deep as proto.Unmarshal does.
+func TestTimeLogWireReader_GroupDepth(t *testing.T) {
+	for _, depth := range []int{maxGroupDepth, maxGroupDepth + 1, maxGroupDepth + 2} {
+		var data []byte
+		for range depth {
+			data = protowire.AppendTag(data, 7, protowire.StartGroupType)
+		}
+		for range depth {
+			data = protowire.AppendTag(data, 7, protowire.EndGroupType)
+		}
+		wantErr := proto.Unmarshal(data, &TimeLog{})
+		_, err := decodeWire(data)
+		assert.Equal(t, wantErr == nil, err == nil, "depth %d: proto.Unmarshal fails with %v, the reader with %v", depth, wantErr, err)
+	}
+}
+
 func FuzzTimeLogWireReader(f *testing.F) {
 	for _, tl := range wireTimeLogs() {
 		data, err := proto.Marshal(tl)
