@@ -119,8 +119,9 @@ func (s *TimeLogStream) WriteISOXML(ctx context.Context, w *isoxml.SetWriter) er
 	return w.WriteTaskData(td)
 }
 
-// newTaskDataRoot returns the root element with exactly the attributes
-// Java writes: unset optional attributes stay absent rather than empty.
+// newTaskDataRoot returns the root element with the attributes of the
+// device description: unset optional attributes stay absent rather than
+// empty.
 func newTaskDataRoot(dd *ISO11783_TaskData) (*isoxml.ISO11783TaskData, error) {
 	attrs := []xml.Attr{
 		{Name: xml.Name{Local: "VersionMajor"}, Value: string(isoxml.VersionMajorE2FDIS)},
