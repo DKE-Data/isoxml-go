@@ -572,3 +572,39 @@ func TestRelaxed_WithoutWarnings(t *testing.T) {
 	assert.Len(t, we.Warnings, 1, "the error lists the warnings when the caller keeps none")
 	assert.True(t, errors.Is(err, efdi.ErrNoReadableTimeLog))
 }
+
+// A record whose first value index the header lacks still has the length
+// its value count gives: the next record follows it.
+func TestRelaxed_RecordAfterABadValueIndexIsReadWhole(t *testing.T) {
+	const header = `<TIM A="" D="4"><PTN A="" B=""/><DLV A="0001" B="" C="DET1"/><DLV A="0002" B="" C="DET1"/></TIM>`
+	var recs []*isoxml.TimeLogRecord
+	for s := range 3 {
+		tt, err := isoxml.TimeLogTimeOf(time.Date(2026, 6, 1, 12, 0, s, 0, time.UTC))
+		require.NoError(t, err)
+		recs = append(recs, &isoxml.TimeLogRecord{HasTime: true, Time: tt, Position: isoxml.TimeLogPosition{
+			Fields: isoxml.PositionFieldNorth | isoxml.PositionFieldEast, North: 50, East: 8,
+		}, Values: []isoxml.TimeLogValue{{Index: 0, DDI: 1, Raw: int32(s)}, {Index: 1, DDI: 2, Raw: 9}}})
+	}
+	fsys := fsWithRecords(t, header, recs...)
+	fsys["TASKDATA.XML"] = &fstest.MapFile{Data: []byte(unitTaskDataWith(`<TLG A="TLG00001" C="1"/>`))}
+	const size = 6 + 8 + 1 + 2*5
+	bin := bytes.Clone(fsys["TLG00001.BIN"].Data)
+	require.Len(t, bin, 3*size)
+	bin[size+15] = 7 // the index of the first value of record 2
+	fsys["TLG00001.BIN"] = &fstest.MapFile{Data: bin}
+
+	got, w, err := relaxedFromFS(t, fsys)
+	require.NoError(t, err)
+	times := got.TimeLogs[0].TimeLog.GetTime()
+	require.Len(t, times, 2)
+	assert.Equal(t, int64(1780315202), times[1].GetStart().GetSeconds())
+	assert.Equal(t, int64(2), times[1].GetDataLogValue()[0].GetProcessDataValue())
+	requireWarning(t, w, efdi.Warning{
+		Kind: efdi.WarningSkippedRecord, File: "TLG00001.BIN", TimeLog: "TLG00001", Record: 2,
+	}, efdi.ErrInvalidTimeLog)
+
+	// A strict conversion names the record and its offset.
+	_, err = fromFS(t, fsys)
+	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
+	assert.ErrorContains(t, err, "record 2 at byte 25")
+}
