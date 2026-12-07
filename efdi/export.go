@@ -20,11 +20,9 @@ type ExportOptions struct {
 	// such as "TLG00001.bin"). Empty selects all, ordered by their
 	// TimeLog.Filename.
 	TimeLog string
-	// Skip is the number of records to leave out. Negative counts as 0.
-	// Like IO-Tool, Export drops single records only together with
-	// ReplaceTime. Without it, Skip only drops the selected time logs that
-	// it covers completely, in order, and a time log that it covers in part
-	// is exported whole.
+	// Skip is the number of records to leave out at the start of each
+	// exported time log. Negative counts as 0. A time log that has no more
+	// records is exported without records.
 	Skip int
 	// ReplaceTime, when set, moves the records in time: the first exported
 	// record starts at ReplaceTime and the others keep their distance to
@@ -33,15 +31,13 @@ type ExportOptions struct {
 	ReplaceTime *time.Time
 }
 
-// Export returns the set as IO-Tool exports it with opts.
+// Export returns the set as IO-Tool's EFDI download exports it with opts.
 //
-// With neither TimeLog nor ReplaceTime set, the set is returned unchanged,
-// whatever Skip says. Otherwise the result holds the device description,
-// which must exist, unchanged, and the selected time logs under the names
-// <Filename>.bin. A time log whose records are moved keeps only its
-// Filename and its records, and Skip is reduced by the number of records
-// it exports rather than by the number it had, so a Skip larger than half
-// of the time log carries over into the next one. Both follow IO-Tool.
+// With neither TimeLog nor ReplaceTime set, the time logs keep their names
+// and order, and without a Skip the set is returned unchanged. Otherwise
+// the result holds the device description, which must exist, unchanged,
+// and the selected time logs under the names <Filename>.bin. Moving the
+// records changes only their starts.
 //
 // Moving records checks the times as protobuf-java-util does: a record
 // start, ReplaceTime or a moved start outside the range of a
@@ -51,7 +47,7 @@ type ExportOptions struct {
 // The result shares the records that it does not move with s.
 // TimeLogStream.ExportZip writes the same zip without holding the records.
 func (s *TimeLogSet) Export(opts ExportOptions) (*TimeLogSet, error) {
-	if opts.ReplaceTime == nil && opts.TimeLog == "" {
+	if opts.ReplaceTime == nil && opts.TimeLog == "" && opts.Skip <= 0 {
 		return s, nil
 	}
 	plan, err := s.Stream().exportPlan(opts)
@@ -149,15 +145,16 @@ type exportItem struct {
 	src  *TimeLogSource
 	name string
 	head *TimeLog
-	// skip is the number of records left out before the moved ones.
+	// skip is the number of records left out at the start.
 	skip int
 }
 
 func (s *TimeLogStream) exportPlan(opts ExportOptions) (*exportPlan, error) {
 	plan := &exportPlan{deviceDescription: s.DeviceDescription}
+	skip := max(opts.Skip, 0)
 	if opts.ReplaceTime == nil && opts.TimeLog == "" {
 		for _, src := range s.TimeLogs {
-			plan.items = append(plan.items, exportItem{src: src, name: src.Name, head: src.head})
+			plan.items = append(plan.items, exportItem{src: src, name: src.Name, head: src.head, skip: skip})
 		}
 		return plan, nil
 	}
@@ -184,19 +181,8 @@ func (s *TimeLogStream) exportPlan(opts ExportOptions) (*exportPlan, error) {
 			return nil, fmt.Errorf("%w: ReplaceTime: %w", ErrInvalidTimeLog, err)
 		}
 	}
-	skip := max(opts.Skip, 0)
 	for _, src := range logs {
-		n := src.Len()
-		if skip < n {
-			it := exportItem{src: src, name: src.Filename() + ".bin", head: src.head}
-			if plan.replace != nil {
-				it.head = &TimeLog{Filename: src.Filename()}
-				it.skip = skip
-				n -= skip
-			}
-			plan.items = append(plan.items, it)
-		}
-		skip = max(skip-n, 0)
+		plan.items = append(plan.items, exportItem{src: src, name: src.Filename() + ".bin", head: src.head, skip: skip})
 	}
 	return plan, nil
 }
@@ -239,7 +225,14 @@ func (p *exportPlan) run(ctx context.Context, begin func(name string, head *Time
 			return err
 		}
 		if replace == nil {
-			if err := it.src.eachRecord(ctx, record); err != nil {
+			i := 0
+			err := it.src.eachRecord(ctx, func(t *Time) error {
+				if i++; i <= it.skip {
+					return nil
+				}
+				return record(t)
+			})
+			if err != nil {
 				return err
 			}
 			continue
@@ -254,7 +247,8 @@ func (p *exportPlan) run(ctx context.Context, begin func(name string, head *Time
 
 // move calls record with the records of the item after its skip, moved
 // so that the first starts at start, as IO-Tool's
-// SimulatorUtils.replaceTime does, and returns the start of the last.
+// SimulatorUtils.replaceTime does, and returns the start of the last, or
+// start when it moves none.
 func (it *exportItem) move(ctx context.Context, start *timestamppb.Timestamp, record func(*Time) error) (
 	*timestamppb.Timestamp, error) {
 	var (
@@ -280,6 +274,9 @@ func (it *exportItem) move(ctx context.Context, start *timestamppb.Timestamp, re
 		last = at
 		return record(t)
 	})
+	if last == nil {
+		last = start
+	}
 	return last, err
 }
 

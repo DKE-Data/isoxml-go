@@ -222,9 +222,9 @@ func TestExport_Errors(t *testing.T) {
 	require.ErrorIs(t, err, efdi.ErrTimeLogNotFound)
 
 	unchanged := &efdi.TimeLogSet{}
-	got, err := unchanged.Export(efdi.ExportOptions{Skip: 5})
+	got, err := unchanged.Export(efdi.ExportOptions{Skip: -5})
 	require.NoError(t, err)
-	assert.Same(t, unchanged, got, "without TimeLog and ReplaceTime the set is exported unchanged")
+	assert.Same(t, unchanged, got, "without TimeLog, ReplaceTime and Skip the set is exported unchanged")
 }
 
 func TestExport_NegativeSkipCountsAsZero(t *testing.T) {
