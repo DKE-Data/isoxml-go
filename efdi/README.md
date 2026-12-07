@@ -84,6 +84,53 @@ or unparsable time log file, `isoxml.ErrMissingFile` and
 DLV. The doc comments of `FromTaskDataSet`, `Export`
 and `WriteISOXML` list them.
 
+### Relaxed mode
+
+`Relaxed(&warnings)` converts partially broken input: what can be read is
+converted, what cannot is skipped, and every skip adds a `Warning` with its
+kind and location (file, time log, record number, element). The default
+stays strict. `FromTaskDataSet`, `StreamTaskDataSet`, `ReadTimeLogSetZip`,
+`StreamTimeLogSetZip` and `TimeLogSet.Stream` take the option; a stream made
+with it also relaxes `ExportZip` and `WriteISOXMLZip`, and
+`TimeLogStream.SetOptions` relaxes a stream built from `NewTimeLogSource`.
+
+| Strict error | Relaxed |
+|---|---|
+| truncated record, value index without DLV (ISOXML); record without a valid start, time outside the time log's range, coordinate out of range or NaN, altitude or position status too wide (to ISOXML) | record skipped |
+| DLV with a missing DET, DFFE DLV without D/E/F | column (DLV) skipped |
+| record value of a missing device element (to ISOXML) | reference skipped, once per device element |
+| value beyond 32 bits, DDI above FFFF, more than 255 columns (to ISOXML) | value or column skipped |
+| device description out of range: DPD, DPT, DVP (ISOXML) or any device object (EFDI) | element skipped; references to it skipped |
+| unparsable root, DVC or DET attribute (ISOXML), client NAME or label of the wrong length (EFDI) | attribute converted as unset |
+| TLG C not a number | time log type `C_NOTSET` |
+| missing or unreadable time log file | time log skipped |
+| EFDI zip entry that is not a valid protobuf message | entry skipped |
+| duplicate time log names | the first is kept, the others skipped |
+| record without a start, or moved out of range, with `ReplaceTime` | record skipped |
+
+Input with time logs none of which is readable (all skipped, or all their
+records skipped) still fails, with a `*WarningsError` that wraps
+`ErrNoReadableTimeLog` and lists the warnings. Size limits, a cancelled
+context, a zip that does not open and invalid options fail as in strict
+mode. A `Warnings` keeps the first `Max` warnings (default 100) and counts
+the rest, so memory stays bounded: the streaming bound below holds in
+relaxed mode too, with millions of skipped records. Strict and relaxed
+conversions of valid input give the same output.
+
+```go
+var warnings efdi.Warnings
+stream, err := efdi.StreamTaskDataSet(ctx, set, loc, efdi.Relaxed(&warnings))
+if err != nil {
+	return err // a *efdi.WarningsError when nothing was readable
+}
+if err := stream.ExportZip(ctx, out, efdi.ExportOptions{}); err != nil {
+	return err
+}
+for _, w := range warnings.List() {
+	log.Print(w.String()) // "skipped record, TLG00001.BIN, time log TLG00001, record 3: …"
+}
+```
+
 `FromTaskDataSet` holds the converted records in memory, about 25 times
 the size of the binary time log files. For sets of more than a few MB, use
 the streaming functions below.
