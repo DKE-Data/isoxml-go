@@ -1,6 +1,7 @@
 package efdi_test
 
 import (
+	"archive/zip"
 	"bufio"
 	"bytes"
 	"crypto/sha256"
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -28,7 +30,9 @@ var updateOutputs = flag.Bool("update-outputs", false, "rewrite testdata/convert
 // cases.json, and of the message of each error, as `shasum -a 256` prints
 // them. They were written by the in-memory conversions before they
 // streamed (commit 754e8fe), so the streaming output stays byte for byte
-// what it was: EFDI zips whole, ISOXML sets file by file (their zip
+// what it was: EFDI zips entry by entry plus an entry manifest (the
+// hashes were recorded with Go 1.27, where the whole zips matched the
+// in-memory output byte for byte), ISOXML sets file by file (their zip
 // entries carry the time of writing).
 const outputsFile = "outputs.sha256"
 
@@ -106,5 +110,31 @@ func streamOutputs(t *testing.T, dir string, c *convertCase) (map[string][]byte,
 	if err := stream.ExportZip(ctx, &buf, opts); err != nil {
 		return nil, err
 	}
-	return map[string][]byte{"out.zip": buf.Bytes()}, nil
+	return efdiZipParts(t, buf.Bytes()), nil
+}
+
+// efdiZipParts splits an EFDI zip into the uncompressed content of each
+// entry, as out.zip/<name>, and a manifest of the entries in order with
+// their method, modification time and comment, as out.zip#entries. The
+// compressed bytes are left out because compress/flate's output differs
+// between Go releases (CI builds with the go.mod version).
+func efdiZipParts(t *testing.T, data []byte) map[string][]byte {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	require.NoError(t, err)
+	parts := map[string][]byte{}
+	var manifest strings.Builder
+	fmt.Fprintf(&manifest, "comment=%q\n", zr.Comment)
+	for _, f := range zr.File {
+		fmt.Fprintf(&manifest, "%q method=%d modified=%s comment=%q\n",
+			f.Name, f.Method, f.Modified.UTC().Format(time.RFC3339Nano), f.Comment)
+		rc, err := f.Open()
+		require.NoError(t, err)
+		b, err := io.ReadAll(rc)
+		require.NoError(t, err)
+		require.NoError(t, rc.Close())
+		parts["out.zip/"+f.Name] = b
+	}
+	parts["out.zip#entries"] = []byte(manifest.String())
+	return parts
 }
