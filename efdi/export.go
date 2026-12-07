@@ -227,7 +227,8 @@ func (p *exportPlan) run(ctx context.Context, begin func(name string, head *Time
 		if replace == nil {
 			i := 0
 			err := it.src.eachRecord(ctx, func(t *Time) error {
-				if i++; i <= it.skip {
+				i++
+				if i <= it.skip {
 					return nil
 				}
 				return record(t)

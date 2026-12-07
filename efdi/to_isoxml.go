@@ -70,7 +70,8 @@ func (s *TimeLogStream) WriteISOXMLZip(ctx context.Context, w io.Writer) error {
 //   - with ErrInvalidDeviceDescription, a value outside its attribute's
 //     range in the device description, such as an offset or property value
 //     beyond 32 bits, a reference to a missing object or to one of the
-//     wrong kind, two objects of a device with the same object ID, and two
+//     wrong kind (a value presentation reference of 0 or 65535, the null
+//     object ID, is none), two objects of a device with the same object ID, and two
 //     device elements with the same UID number or one without;
 //   - with ErrInvalidReference, a record value that refers to a device
 //     element the description lacks;
@@ -203,10 +204,13 @@ func (d *deviceBuilder) object(oid uint32, what string) (*deviceObject, error) {
 	return o, nil
 }
 
+// nullObjectID is ISO 11783-10's object ID for no object.
+const nullObjectID = math.MaxUint16
+
 // presentation returns the ISOXML object ID of the DVP that EFDI object ID
-// oid refers to, 0 for none.
+// oid refers to, 0 for none: 0 or the null object ID.
 func (d *deviceBuilder) presentation(oid uint32, what string) (uint16, error) {
-	if oid == 0 {
+	if oid == 0 || oid == nullObjectID {
 		return 0, nil
 	}
 	o, err := d.object(oid, what)
@@ -520,6 +524,9 @@ func (b *isoxmlBuilder) writeTimeLog(ctx context.Context, w *isoxml.SetWriter, s
 			err = enc.Encode(rec)
 		}
 		if err != nil {
+			if errors.Is(err, ErrInvalidTimeLog) {
+				return fmt.Errorf("record %d: %w", n, err)
+			}
 			return fmt.Errorf("%w: record %d: %w", ErrInvalidTimeLog, n, err)
 		}
 		return nil
@@ -601,7 +608,8 @@ func timeLogHeader(l *timeLogLayout) (*isoxml.TimeLogHeader, error) {
 	if l.statusVaries {
 		h.Logged |= isoxml.PositionFieldStatus
 	} else {
-		h.Fixed = isoxml.TimeLogPosition{Fields: isoxml.PositionFieldStatus, Status: uint8(l.status)} //nolint:gosec // G115: checked by scanTimeLog.
+		status := uint8(l.status) //nolint:gosec // G115: checked by scanTimeLog.
+		h.Fixed = isoxml.TimeLogPosition{Fields: isoxml.PositionFieldStatus, Status: status}
 	}
 	for _, c := range l.columns {
 		if c.ddi > math.MaxUint16 {
@@ -626,7 +634,7 @@ func timeLogRecord(t *Time, h *isoxml.TimeLogHeader, index map[columnKey]int) (*
 	pos := t.GetPositionStart()
 	up := pos.GetPositionUp()
 	if up < math.MinInt32 || up > math.MaxInt32 {
-		return nil, fmt.Errorf("altitude %d mm beyond 32 bits", up)
+		return nil, fmt.Errorf("%w: altitude %d mm beyond 32 bits", ErrInvalidTimeLog, up)
 	}
 	rec := &isoxml.TimeLogRecord{
 		HasTime: true,
@@ -643,7 +651,7 @@ func timeLogRecord(t *Time, h *isoxml.TimeLogHeader, index map[columnKey]int) (*
 	for _, v := range t.GetDataLogValue() {
 		raw := v.GetProcessDataValue()
 		if raw < math.MinInt32 || raw > math.MaxInt32 {
-			return nil, fmt.Errorf("value %d of DDI %04X beyond 32 bits", raw, v.GetProcessDataDdi())
+			return nil, fmt.Errorf("%w: value %d of DDI %04X beyond 32 bits", ErrInvalidTimeLog, raw, v.GetProcessDataDdi())
 		}
 		r := int32(raw)
 		values[index[keyOf(v)]] = &r

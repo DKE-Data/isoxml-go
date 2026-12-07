@@ -355,31 +355,27 @@ func TestWriteISOXML_TimeLogLimits(t *testing.T) {
 		DeviceId: &efdi.UID{Number: 1}, ClientName: make([]byte, 8), DeviceLocalizationLabel: make([]byte, 7),
 		DeviceElement: []*efdi.DeviceElement{{DeviceElementId: &efdi.UID{Number: 1}, DeviceElementType: efdi.DeviceElement_C_DEVICE}},
 	}
-	write := func(times ...*efdi.Time) (map[string][]byte, error) {
+	write := func(times ...*efdi.Time) error {
 		set := &efdi.TimeLogSet{
 			DeviceDescription: &efdi.ISO11783_TaskData{Device: []*efdi.Device{device}},
 			TimeLogs:          []*efdi.TimeLogFile{{Name: "TLG00001.bin", TimeLog: &efdi.TimeLog{Time: times}}},
 		}
-		var buf bytes.Buffer
-		if err := set.WriteISOXMLZip(&buf); err != nil {
-			return nil, err
-		}
-		return zipFiles(t, buf.Bytes()), nil
+		return set.WriteISOXMLZip(&bytes.Buffer{})
 	}
 	ok := &efdi.Time{Start: timestamppb.New(time.Unix(1_700_000_000, 0)), PositionStart: &efdi.Position{PositionNorth: 50}}
 
-	_, err := write(ok, &efdi.Time{Start: &timestamppb.Timestamp{Seconds: 1e17}})
+	err := write(ok, &efdi.Time{Start: &timestamppb.Timestamp{Seconds: 1e17}})
 	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog, "a time beyond the days a binary file counts")
 
-	_, err = write(&efdi.Time{Start: ok.GetStart(), PositionStart: &efdi.Position{PositionNorth: 1000}})
+	err = write(&efdi.Time{Start: ok.GetStart(), PositionStart: &efdi.Position{PositionNorth: 1000}})
 	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
 
-	_, err = write(&efdi.Time{Start: ok.GetStart(), DataLogValue: []*efdi.DataLogValue{
+	err = write(&efdi.Time{Start: ok.GetStart(), DataLogValue: []*efdi.DataLogValue{
 		{DeviceElementIdRef: &efdi.UID{Number: 1}, ProcessDataDdi: 0x10001},
 	}})
 	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
 	require.NotErrorIs(t, err, efdi.ErrInvalidDeviceDescription)
 
-	_, err = write(&efdi.Time{Start: &timestamppb.Timestamp{Seconds: 365_242_000_000 * 86400}})
+	err = write(&efdi.Time{Start: &timestamppb.Timestamp{Seconds: 365_242_000_000 * 86400}})
 	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
 }

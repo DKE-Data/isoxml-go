@@ -26,10 +26,12 @@ var ErrInvalidReference = errors.New("efdi: invalid reference")
 // ErrDuplicateTimeLog means that two time logs have the same name.
 var ErrDuplicateTimeLog = errors.New("efdi: duplicate time log")
 
-// Number bases of ISOXML attributes: DDIs are hexadecimal.
+// Number bases and widths of ISOXML attributes: DDIs are hexadecimal.
 const (
 	decimal     = 10
 	hexadecimal = 16
+	byteBits    = 8
+	ddiBits     = 16
 )
 
 // ddiPGN is the DDI of a value logged from a parameter group.
@@ -416,9 +418,10 @@ func toUID(id string) (*UID, error) {
 
 func deviceDescription(td *isoxml.ISO11783TaskData, devices []*isoxml.Device) (*ISO11783_TaskData, error) {
 	var p attrParser
+	minor := uint32(p.number("VersionMinor", td.VersionMinorAttr, decimal, byteBits)) //nolint:gosec // G115: at most 8 bits.
 	dd := &ISO11783_TaskData{
 		VersionMajor:                   ISO11783_TaskData_VersionMajor(p.enum("VersionMajor", string(td.VersionMajorAttr))),
-		VersionMinor:                   uint32(p.number("VersionMinor", td.VersionMinorAttr, decimal, 8)), //nolint:gosec // G115: at most 8 bits.
+		VersionMinor:                   minor,
 		ManagementSoftwareManufacturer: td.ManagementSoftwareManufacturerAttr,
 		ManagementSoftwareVersion:      td.ManagementSoftwareVersionAttr,
 		TaskControllerManufacturer:     td.TaskControllerManufacturerAttr,
@@ -462,12 +465,12 @@ func (p *attrParser) number(name, value string, base, bits int) uint64 {
 
 // enum parses an enumeration, a decimal number of one byte.
 func (p *attrParser) enum(name, value string) int32 {
-	return int32(p.number(name, value, decimal, 8)) //nolint:gosec // G115: at most 8 bits.
+	return int32(p.number(name, value, decimal, byteBits)) //nolint:gosec // G115: at most 8 bits.
 }
 
 // ddi parses a hexadecimal DDI.
 func (p *attrParser) ddi(name, value string) uint32 {
-	return uint32(p.number(name, value, hexadecimal, 16)) //nolint:gosec // G115: at most 16 bits.
+	return uint32(p.number(name, value, hexadecimal, ddiBits)) //nolint:gosec // G115: at most 16 bits.
 }
 
 // hex decodes a hexadecimal attribute.

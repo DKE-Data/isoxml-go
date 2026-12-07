@@ -30,12 +30,12 @@ func fromFS(t *testing.T, fsys fstest.MapFS) (*efdi.TimeLogSet, error) {
 }
 
 // withTaskData returns fsys with TASKDATA.XML edited by replacing old with
-// new.
-func withTaskData(t *testing.T, fsys fstest.MapFS, old, new string) fstest.MapFS {
+// replacement.
+func withTaskData(t *testing.T, fsys fstest.MapFS, old, replacement string) fstest.MapFS {
 	t.Helper()
 	td := string(fsys["TASKDATA.XML"].Data)
 	require.Contains(t, td, old)
-	fsys["TASKDATA.XML"] = &fstest.MapFile{Data: []byte(strings.Replace(td, old, new, 1))}
+	fsys["TASKDATA.XML"] = &fstest.MapFile{Data: []byte(strings.Replace(td, old, replacement, 1))}
 	return fsys
 }
 
@@ -426,10 +426,12 @@ func TestWriteISOXML_DanglingDeviceObjectsFail(t *testing.T) {
 		"process data presentation": func(d *efdi.Device) { d.DeviceProcessData[0].DeviceValuePresentationObjectId = 99 },
 		"property presentation":     func(d *efdi.Device) { d.DeviceProperty[0].DeviceValuePresentationObjectId = 99 },
 		"reference to a missing object": func(d *efdi.Device) {
-			d.DeviceElement[0].DeviceObjectReference = append(d.DeviceElement[0].DeviceObjectReference, &efdi.DeviceObjectReference{DeviceObjectId: 77})
+			root := d.DeviceElement[0]
+			root.DeviceObjectReference = append(root.DeviceObjectReference, &efdi.DeviceObjectReference{DeviceObjectId: 77})
 		},
 		"reference to a value presentation": func(d *efdi.Device) {
-			d.DeviceElement[0].DeviceObjectReference = append(d.DeviceElement[0].DeviceObjectReference, &efdi.DeviceObjectReference{DeviceObjectId: 1})
+			root := d.DeviceElement[0]
+			root.DeviceObjectReference = append(root.DeviceObjectReference, &efdi.DeviceObjectReference{DeviceObjectId: 1})
 		},
 		"missing parent":          func(d *efdi.Device) { d.DeviceElement[1].ParentObjectId = 99 },
 		"duplicate object ID":     func(d *efdi.Device) { d.DeviceProperty[0].DevicePropertyObjectId = 10 },
@@ -444,6 +446,16 @@ func TestWriteISOXML_DanglingDeviceObjectsFail(t *testing.T) {
 			require.ErrorIs(t, err, efdi.ErrInvalidDeviceDescription)
 		})
 	}
+
+	t.Run("null value presentation", func(t *testing.T) {
+		d := strictDevice()
+		d.DeviceProcessData[0].DeviceValuePresentationObjectId = 65535
+		d.DeviceProperty[0].DeviceValuePresentationObjectId = 65535
+		got, err := writeStrict(t, d)
+		require.NoError(t, err, "65535 is ISO 11783-10's null object ID")
+		assert.Zero(t, got.td.Device[0].DeviceProcessData[0].DeviceValuePresentationObjectId)
+		assert.Zero(t, got.td.Device[0].DeviceProperty[0].DeviceValuePresentationObjectId)
+	})
 
 	t.Run("parent after its child", func(t *testing.T) {
 		d := strictDevice()
