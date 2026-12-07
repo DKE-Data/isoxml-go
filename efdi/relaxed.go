@@ -62,7 +62,7 @@ type Warning struct {
 }
 
 // String describes the warning with its location.
-func (w *Warning) String() string {
+func (w Warning) String() string {
 	var b strings.Builder
 	b.WriteString(string(w.Kind))
 	for _, part := range []struct{ label, value string }{
@@ -208,7 +208,8 @@ func (e *WarningsError) Unwrap() error {
 //
 // An input that has time logs, none of which is readable, still fails,
 // with a *WarningsError wrapping ErrNoReadableTimeLog: every time log was
-// skipped, or every record of the time logs that have records. Other
+// skipped, or every record of the time logs that have records; empty time
+// logs do not count as readable then. Other
 // errors fail as in strict mode: a size limit, a cancelled context, a zip
 // that cannot be opened, a missing device description where one is
 // needed, and invalid options.

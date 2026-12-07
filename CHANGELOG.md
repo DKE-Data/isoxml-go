@@ -42,7 +42,8 @@ Every pull request that changes the library adds a line under
   the first `Max` (default `DefaultMaxWarnings`, 100) and counts the rest.
   Input whose time logs are all unreadable fails with a `*WarningsError`
   wrapping `ErrNoReadableTimeLog`. `StreamTaskDataSet` and `FromTaskDataSet`
-  take `...ReadOption`, `TimeLogSet.Stream` too, and
+  take `...ReadOption`, `TimeLogSet.Stream` too (a method value of it now
+  has the type `func(...ReadOption) *TimeLogStream`), and
   `TimeLogStream.SetOptions` relaxes a stream made from `NewTimeLogSource`.
   Without the option nothing changes.
 - `Relaxed(&warnings)` for `ReadTaskDataSet`, `ReadTaskDataSetDir` and

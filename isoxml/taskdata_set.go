@@ -456,7 +456,13 @@ func closerToRoot(a, b string) int {
 	return strings.Compare(a, b)
 }
 
+// decode decodes an XML file of the set, relaxed when the set is read
+// with Relaxed.
 func (s *TaskDataSet) decode(name string, v any) error {
+	return s.decodeWith(name, v, s.relaxed)
+}
+
+func (s *TaskDataSet) decodeWith(name string, v any, relaxed bool) error {
 	f, err := s.fsys.Open(name)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrReadingFile, err)
@@ -467,7 +473,7 @@ func (s *TaskDataSet) decode(name string, v any) error {
 		r = &budgetReader{r: f, remaining: &s.budget}
 	}
 	d := NewXMLDecoder(r)
-	if s.relaxed {
+	if relaxed {
 		defer relax(d, s.warnings, name)()
 	}
 	if err := d.Decode(v); err != nil {
@@ -526,7 +532,7 @@ func (s *TaskDataSet) OpenTimeLog(ref *BinaryFileReference) (*TimeLogDecoder, er
 		return nil, fmt.Errorf("%w: %s.BIN", ErrMissingFile, ref.Name)
 	}
 	var raw timeLogHeaderXML
-	if err := s.decode(ref.HeaderPath, &raw); err != nil {
+	if err := s.decodeWith(ref.HeaderPath, &raw, false); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidTimeLogHeader, err)
 	}
 	header, err := newTimeLogHeader(&raw)

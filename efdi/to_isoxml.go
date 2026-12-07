@@ -727,11 +727,15 @@ func (b *isoxmlBuilder) scanValues(l *timeLogLayout, t *Time, at *Warning, warne
 				if !r.relaxed() {
 					return err
 				}
-				if !warned[key] {
+				warnKey := key
+				if kind == WarningSkippedReference {
+					warnKey.ddi = 0 // once per device element
+				}
+				if !warned[warnKey] {
 					at.Kind, at.Element = kind, columnLabel(kind, key)
 					_ = r.skip(err, *at) // relaxed: no error.
 					if len(warned) < maxWarnedKeys {
-						warned[key] = true
+						warned[warnKey] = true
 					}
 				}
 				continue

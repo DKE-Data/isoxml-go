@@ -149,7 +149,7 @@ func StreamTaskDataSet(ctx context.Context, set *isoxml.TaskDataSet, loc *time.L
 		kept = append(kept, l)
 	}
 	logs = kept
-	if r.relaxed() && total > 0 && !slices.ContainsFunc(logs, (*convertedTimeLog).readable) {
+	if r.relaxed() && total > 0 && !readable(logs) {
 		return nil, r.fail()
 	}
 
@@ -217,10 +217,15 @@ type convertedTimeLog struct {
 	skipped int
 }
 
-// readable reports whether a relaxed conversion kept a record of the time
-// log, or it has none.
-func (l *convertedTimeLog) readable() bool {
-	return l.src.n > 0 || l.skipped == 0
+// readable reports whether a relaxed conversion kept something of the
+// time logs of a set: a record, or, when none of them has records, a time
+// log.
+func readable(logs []*convertedTimeLog) bool {
+	hasRecords := slices.ContainsFunc(logs, func(l *convertedTimeLog) bool { return l.src.n+l.skipped > 0 })
+	if !hasRecords {
+		return len(logs) > 0
+	}
+	return slices.ContainsFunc(logs, func(l *convertedTimeLog) bool { return l.src.n > 0 })
 }
 
 // timeLogColumn is what a DataLogValue of a column needs.

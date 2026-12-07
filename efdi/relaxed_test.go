@@ -608,3 +608,23 @@ func TestRelaxed_RecordAfterABadValueIndexIsReadWhole(t *testing.T) {
 	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
 	assert.ErrorContains(t, err, "record 2 at byte 25")
 }
+
+// An empty time log does not make a set readable whose other time logs
+// have records, all broken: as in the conversion to ISOXML.
+func TestRelaxed_EmptyTimeLogBesideBrokenOnesIsNotReadable(t *testing.T) {
+	fsys := unitFS(t, oneDLVHeader, oneDLVHeader)
+	fsys["TLG00001.BIN"] = &fstest.MapFile{}
+	fsys["TLG00002.BIN"] = &fstest.MapFile{Data: fsys["TLG00002.BIN"].Data[:5]}
+	_, _, err := relaxedFromFS(t, fsys)
+	require.ErrorIs(t, err, efdi.ErrNoReadableTimeLog)
+}
+
+// A missing device element is reported once, whatever DDIs refer to it.
+func TestRelaxed_MissingDeviceElementWarnsOnce(t *testing.T) {
+	_, w, err := relaxedWrite(t, strictDevice(),
+		timeAt(0, &efdi.Position{}, value(1, 1, 1), value(9, 1, 1), value(9, 2, 1), value(9, 3, 1)))
+	require.NoError(t, err)
+	requireWarning(t, w, efdi.Warning{
+		Kind: efdi.WarningSkippedReference, File: "TLG00001.bin", TimeLog: "TLG00001", Record: 1, Element: "device element 9",
+	}, efdi.ErrInvalidReference)
+}

@@ -135,3 +135,24 @@ func TestReadTaskDataSet_RelaxedNeedsWarnings(t *testing.T) {
 	_, err := isoxml.ReadTaskDataSet(brokenAttrsFS(), isoxml.Relaxed(nil))
 	require.NoError(t, err)
 }
+
+// Time log headers are read strictly, so opening one again neither warns
+// again nor shares state between opens.
+func TestReadTaskDataSet_RelaxedReadsTimeLogHeadersStrictly(t *testing.T) {
+	fsys := brokenAttrsFS()
+	fsys["TASKDATA.XML"] = &fstest.MapFile{Data: []byte(strings.Replace(brokenAttrsTaskData,
+		`<XFR A="CTR00001" B="1"/>`, `<XFR A="CTR00001" B="1"/><TSK A="TSK1" G="4"><TLG A="TLG00001" C="1"/></TSK>`, 1))}
+	fsys["TLG00001.XML"] = &fstest.MapFile{Data: []byte(`<TIM A="" D="4"><PTN A="" B=""/><DLV A="0001" B="" C="DET1" D="zz"/></TIM>`)}
+	fsys["TLG00001.BIN"] = &fstest.MapFile{}
+	var w isoxml.Warnings
+	set, err := isoxml.ReadTaskDataSet(fsys, isoxml.Relaxed(&w))
+	require.NoError(t, err)
+	before := w.Len()
+	refs := set.BinaryFiles()
+	require.Len(t, refs, 1)
+	for range 2 {
+		_, err := set.OpenTimeLog(&refs[0])
+		require.ErrorIs(t, err, isoxml.ErrInvalidTimeLogHeader)
+	}
+	assert.Equal(t, before, w.Len())
+}

@@ -25,7 +25,7 @@ type Warning struct {
 	Kind WarningKind
 	// File is the path of the XML file in the transfer set.
 	File string
-	// Line and Column locate the element's start tag in File.
+	// Line and Column locate the end of the element's start tag in File.
 	Line, Column int
 	// Element is the element name, such as "DPD".
 	Element string
@@ -111,8 +111,11 @@ func (w *Warnings) String() string {
 // such a value is dropped, the field keeps its zero value and is written as
 // if the attribute were absent, and a warning naming the file, the line,
 // the element and the attribute is added to w. XML that is not well-formed,
-// a missing file and a set above WithMaxXMLBytes still fail. w may be nil
-// to drop the warnings. Without Relaxed, an attribute that does not parse
+// a missing file and a set above WithMaxXMLBytes still fail. Time log
+// headers, which OpenTimeLog reads, are read strictly: an attribute of a
+// header that does not parse fails OpenTimeLog with
+// ErrInvalidTimeLogHeader, so that opening a time log again warns of
+// nothing and changes no shared state. w may be nil to drop the warnings. Without Relaxed, an attribute that does not parse
 // fails the read with ErrParsingXML.
 func Relaxed(w *Warnings) ReadOption {
 	return func(o *readOptions) {
