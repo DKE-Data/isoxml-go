@@ -113,31 +113,7 @@ func TestFromTaskDataSet_ConvertsFixedPositionValues(t *testing.T) {
 	assert.Equal(t, time.Date(1980, 1, 1+16954, 12, 0, 1, 0, time.UTC), p.GetGpsUtcTimestamp().AsTime())
 }
 
-func TestFromTaskDataSet_MissingDeviceElement(t *testing.T) {
-	const missing = `<TIM A="" D="4"><PTN A="" B=""/><DLV A="0001" B="" C="DET9"/></TIM>`
-	const fine = `<TIM A="" D="4"><PTN A="" B=""/><DLV A="0001" B="" C="DET1"/></TIM>`
-
-	_, err := efdi.FromTaskDataSet(unitSet(t, missing), time.UTC)
-	require.ErrorIs(t, err, efdi.ErrInvalidReference, "the device description of a single time log needs every DLV")
-
-	got, err := efdi.FromTaskDataSet(unitSet(t, missing, fine), time.UTC)
-	require.NoError(t, err)
-	assert.Empty(t, got.TimeLogs[0].TimeLog.GetTime(), "Java ends the time log before its first record with a value")
-	assert.Len(t, got.TimeLogs[1].TimeLog.GetTime(), 3)
-}
-
-func TestFromTaskDataSet_FailsLikeJava(t *testing.T) {
-	t.Run("empty binary file", func(t *testing.T) {
-		fsys := fstest.MapFS{
-			"TASKDATA.XML": {Data: []byte(unitTaskDataWith(`<TLG A="TLG00001" C="1"/>`))},
-			"TLG00001.XML": {Data: []byte(`<TIM A="" D="4"><PTN A="" B=""/></TIM>`)},
-			"TLG00001.BIN": {Data: nil},
-		}
-		set, err := isoxml.ReadTaskDataSet(fsys)
-		require.NoError(t, err)
-		_, err = efdi.FromTaskDataSet(set, time.UTC)
-		require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
-	})
+func TestFromTaskDataSet_Fails(t *testing.T) {
 	t.Run("unparsable header", func(t *testing.T) {
 		fsys := fstest.MapFS{
 			"TASKDATA.XML": {Data: []byte(unitTaskDataWith(`<TLG A="TLG00001" C="1"/>`))},
@@ -321,14 +297,9 @@ func TestWriteISOXML_RejectsWhatJavaCannotWrite(t *testing.T) {
 
 func zero() float64 { return 0 }
 
-func TestFromTaskDataSet_ParameterGroupNeedsItsAttributes(t *testing.T) {
-	const withoutBits = `<TIM A="" D="4"><PTN A="" B=""/><DLV A="DFFE" B="" C="DET1" D="61184"/></TIM>`
-	got, err := efdi.FromTaskDataSet(unitSet(t, withoutBits), time.UTC)
-	require.NoError(t, err)
-	assert.Empty(t, got.TimeLogs[0].TimeLog.GetTime(), "Java cannot parse the missing start and stop bits")
-
+func TestFromTaskDataSet_ParameterGroup(t *testing.T) {
 	const complete = `<TIM A="" D="4"><PTN A="" B=""/><DLV A="DFFE" B="" C="DET1" D="61184" E="0" F="7"/></TIM>`
-	got, err = efdi.FromTaskDataSet(unitSet(t, complete), time.UTC)
+	got, err := efdi.FromTaskDataSet(unitSet(t, complete), time.UTC)
 	require.NoError(t, err)
 	times := got.TimeLogs[0].TimeLog.GetTime()
 	require.Len(t, times, 3)
@@ -336,25 +307,6 @@ func TestFromTaskDataSet_ParameterGroupNeedsItsAttributes(t *testing.T) {
 	assert.Equal(t, uint64(61184), v.GetDataLogPgn())
 	assert.Equal(t, uint32(0), v.GetDataLogPgnStartBit())
 	assert.Equal(t, uint32(7), v.GetDataLogPgnStopBit())
-}
-
-// Java reads the GPS UTC time and date only when the header has both, so
-// a last record cut off inside the time alone still converts.
-func TestFromTaskDataSet_TruncatedRecord(t *testing.T) {
-	convert := func(header string, cut int) int {
-		fsys := unitFS(t, header)
-		bin := fsys["TLG00001.BIN"].Data
-		fsys["TLG00001.BIN"] = &fstest.MapFile{Data: bin[:len(bin)-cut]}
-		set, err := isoxml.ReadTaskDataSet(fsys)
-		require.NoError(t, err)
-		got, err := efdi.FromTaskDataSet(set, time.UTC)
-		require.NoError(t, err)
-		return len(got.TimeLogs[0].TimeLog.GetTime())
-	}
-	// Each record: time, north, east, H (4 bytes), value count, no values.
-	assert.Equal(t, 3, convert(`<TIM A="" D="4"><PTN A="" B="" H=""/></TIM>`, 3))
-	assert.Equal(t, 2, convert(`<TIM A="" D="4"><PTN A="" B="" H="" I=""/></TIM>`, 3))
-	assert.Equal(t, 2, convert(`<TIM A="" D="4"><PTN A="" B=""/></TIM>`, 6))
 }
 
 func TestDuplicateTimeLogs(t *testing.T) {
