@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -73,12 +74,15 @@ const ddiPGN = 0xDFFE
 // the 32 bits of ISO 11783-10, fails with ErrInvalidDeviceDescription. Two time logs with the
 // same file name fail with ErrDuplicateTimeLog.
 //
+// With Relaxed, what fails the strict conversion is skipped with a
+// warning instead; see Relaxed.
+//
 // The result holds every record in memory, about 25 times the size of the
 // binary files; StreamTaskDataSet converts without holding them. The
 // values of one column share one UID message: clone it before changing
 // it.
-func FromTaskDataSet(set *isoxml.TaskDataSet, loc *time.Location) (*TimeLogSet, error) {
-	stream, err := StreamTaskDataSet(context.Background(), set, loc)
+func FromTaskDataSet(set *isoxml.TaskDataSet, loc *time.Location, opts ...ReadOption) (*TimeLogSet, error) {
+	stream, err := StreamTaskDataSet(context.Background(), set, loc, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -108,10 +112,16 @@ func FromTaskDataSet(set *isoxml.TaskDataSet, loc *time.Location) (*TimeLogSet, 
 //
 // The set must stay readable while the stream is used; the readers of
 // package isoxml read time log files only when they are opened.
-func StreamTaskDataSet(ctx context.Context, set *isoxml.TaskDataSet, loc *time.Location) (*TimeLogStream, error) {
+//
+// With Relaxed, it skips what FromTaskDataSet with Relaxed skips, adding
+// the warnings while it checks the time logs; reading the records again
+// skips the same records without warning again. The stream's methods
+// relax too.
+func StreamTaskDataSet(ctx context.Context, set *isoxml.TaskDataSet, loc *time.Location, opts ...ReadOption) (*TimeLogStream, error) {
 	if loc == nil {
 		return nil, fmt.Errorf("%w: time log records", isoxml.ErrNoTimezone)
 	}
+	r := newReadConfig(opts).relax
 	td := set.TaskData
 	dets := map[string]deviceElementRef{}
 	for _, dvc := range td.Device {
@@ -120,17 +130,27 @@ func StreamTaskDataSet(ctx context.Context, set *isoxml.TaskDataSet, loc *time.L
 		}
 	}
 
-	logs, err := convertTimeLogs(ctx, set, dets, loc)
+	logs, total, err := convertTimeLogs(ctx, set, dets, loc, r)
 	if err != nil {
 		return nil, err
 	}
 
 	seen := map[string]bool{}
+	kept := logs[:0]
 	for _, l := range logs {
 		if seen[l.src.Name] {
-			return nil, fmt.Errorf("%w: %s", ErrDuplicateTimeLog, l.src.Name)
+			err := fmt.Errorf("%w: %s", ErrDuplicateTimeLog, l.src.Name)
+			if err := r.skip(err, Warning{Kind: WarningSkippedTimeLog, File: l.src.Name, TimeLog: l.src.Filename()}); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		seen[l.src.Name] = true
+		kept = append(kept, l)
+	}
+	logs = kept
+	if r.relaxed() && total > 0 && !slices.ContainsFunc(logs, (*convertedTimeLog).readable) {
+		return nil, r.fail()
 	}
 
 	devices := td.Device
@@ -143,40 +163,45 @@ func StreamTaskDataSet(ctx context.Context, set *isoxml.TaskDataSet, loc *time.L
 			return cmp.Compare(a.src.Filename(), b.src.Filename())
 		})
 	}
-	dd, err := deviceDescription(td, devices)
+	dd, err := deviceDescription(td, devices, set.TaskDataPath, r)
 	if err != nil {
 		return nil, err
 	}
-	out := &TimeLogStream{DeviceDescription: dd}
+	out := &TimeLogStream{DeviceDescription: dd, relax: r}
 	for _, l := range logs {
 		out.TimeLogs = append(out.TimeLogs, l.src)
 	}
 	return out, nil
 }
 
-// convertTimeLogs checks the time logs of the set in document order.
+// convertTimeLogs checks the time logs of the set in document order, and
+// returns them with the number of time logs the set has.
 func convertTimeLogs(
-	ctx context.Context, set *isoxml.TaskDataSet, dets map[string]deviceElementRef, loc *time.Location,
-) ([]*convertedTimeLog, error) {
-	var logs []*convertedTimeLog
+	ctx context.Context, set *isoxml.TaskDataSet, dets map[string]deviceElementRef, loc *time.Location, r *relaxer,
+) (logs []*convertedTimeLog, total int, err error) {
 	for _, ref := range set.BinaryFiles() {
 		if ref.Kind != isoxml.BinaryFileKindTimeLog {
 			continue
 		}
+		total++
 		dec, err := openLayoutDecoder(set, &ref)
 		if err != nil {
-			return nil, fmt.Errorf("efdi: %s: %w", ref.Name, err)
+			err = fmt.Errorf("efdi: %s: %w", ref.Name, err)
+			if err := r.skip(err, Warning{Kind: WarningSkippedTimeLog, TimeLog: ref.Name}); err != nil {
+				return nil, 0, err
+			}
+			continue
 		}
-		l, err := checkTimeLog(ctx, set, &ref, dec, dets, loc)
+		l, err := checkTimeLog(ctx, set, &ref, dec, dets, loc, r)
 		if cerr := dec.Close(); err == nil && cerr != nil {
 			err = cerr
 		}
 		if err != nil {
-			return nil, fmt.Errorf("efdi: %s: %w", ref.Name, err)
+			return nil, 0, fmt.Errorf("efdi: %s: %w", ref.Name, err)
 		}
 		logs = append(logs, l)
 	}
-	return logs, nil
+	return logs, total, nil
 }
 
 type deviceElementRef struct {
@@ -188,6 +213,14 @@ type convertedTimeLog struct {
 	src *TimeLogSource
 	// devices are those the DLVs refer to.
 	devices []*isoxml.Device
+	// skipped is the number of records a relaxed conversion skipped.
+	skipped int
+}
+
+// readable reports whether a relaxed conversion kept a record of the time
+// log, or it has none.
+func (l *convertedTimeLog) readable() bool {
+	return l.src.n > 0 || l.skipped == 0
 }
 
 // timeLogColumn is what a DataLogValue of a column needs.
@@ -196,6 +229,9 @@ type timeLogColumn struct {
 	det                     *UID
 	pgn                     uint64
 	pgnStartBit, pgnStopBit uint32
+	// skip leaves out the column, which a relaxed conversion cannot
+	// convert.
+	skip bool
 }
 
 // checkTimeLog reads the records of a time log to check them, and returns
@@ -203,16 +239,21 @@ type timeLogColumn struct {
 // on each read.
 func checkTimeLog(
 	ctx context.Context, set *isoxml.TaskDataSet, ref *isoxml.BinaryFileReference, dec *layoutDecoder,
-	dets map[string]deviceElementRef, loc *time.Location,
+	dets map[string]deviceElementRef, loc *time.Location, r *relaxer,
 ) (*convertedTimeLog, error) {
 	l := &convertedTimeLog{}
-	columns, err := l.resolveColumns(dec.Header(), dets)
+	columns, err := l.resolveColumns(dec.Header(), dets, ref, r)
 	if err != nil {
 		return nil, err
 	}
 	typ, err := strconv.ParseUint(string(ref.TimeLog.TimeLogType), decimal, byteBits)
 	if err != nil {
-		return nil, fmt.Errorf("%w: TLG C %q", ErrInvalidTimeLog, ref.TimeLog.TimeLogType)
+		err = fmt.Errorf("%w: TLG C %q", ErrInvalidTimeLog, ref.TimeLog.TimeLogType)
+		w := Warning{Kind: WarningDroppedAttribute, File: set.TaskDataPath, TimeLog: ref.Name, Element: "TLG C"}
+		if err := r.skip(err, w); err != nil {
+			return nil, err
+		}
+		typ = 0
 	}
 	src := &TimeLogSource{Name: ref.Name + ".bin", head: &TimeLog{Filename: ref.Name, TimeLogType: TimeLog_TimeLogType(typ)}, owned: true}
 	src.open = func() (recordReader, error) {
@@ -220,12 +261,12 @@ func checkTimeLog(
 		if err != nil {
 			return nil, fmt.Errorf("efdi: %s: %w", ref.Name, err)
 		}
-		return &tlgRecords{name: ref.Name, dec: d, columns: columns, loc: loc}, nil
+		return &tlgRecords{name: ref.Name, dec: d, columns: columns, loc: loc, relaxed: r.relaxed()}, nil
 	}
 	l.src = src
 
-	for {
-		if src.n%RecordBatch == 0 {
+	for read := 0; ; read++ {
+		if read%RecordBatch == 0 {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
@@ -237,8 +278,13 @@ func checkTimeLog(
 		if err != nil {
 			return nil, err
 		}
-		if err := checkRecord(rec, src.n+1); err != nil {
-			return nil, err
+		if err := checkRecord(rec, read+1); err != nil {
+			w := Warning{Kind: WarningSkippedRecord, File: ref.BinaryPath, TimeLog: ref.Name, Record: read + 1}
+			if err := r.skip(err, w); err != nil {
+				return nil, err
+			}
+			l.skipped++
+			continue
 		}
 		if _, err := rec.Time.Time(loc); err != nil {
 			return nil, err
@@ -267,25 +313,33 @@ type tlgRecords struct {
 	columns []timeLogColumn
 	loc     *time.Location
 	n       int
+	// relaxed skips the records that checkRecord rejects, which the check
+	// of the time log has warned about.
+	relaxed bool
 }
 
 func (r *tlgRecords) next() (*Time, error) {
-	rec, err := r.dec.Next()
-	if errors.Is(err, io.EOF) {
-		return nil, io.EOF
+	for {
+		rec, err := r.dec.Next()
+		if errors.Is(err, io.EOF) {
+			return nil, io.EOF
+		}
+		r.n++
+		if err == nil {
+			err = checkRecord(rec, r.n)
+			if err != nil && r.relaxed {
+				continue
+			}
+		}
+		var t *Time
+		if err == nil {
+			t, err = convertRecord(rec, r.columns, r.loc)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("efdi: %s: %w", r.name, err)
+		}
+		return t, nil
 	}
-	r.n++
-	if err == nil {
-		err = checkRecord(rec, r.n)
-	}
-	var t *Time
-	if err == nil {
-		t, err = convertRecord(rec, r.columns, r.loc)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("efdi: %s: %w", r.name, err)
-	}
-	return t, nil
 }
 
 func (r *tlgRecords) close() error {
@@ -321,32 +375,49 @@ func hasPGNAttrs(dlv *isoxml.DataLogValue) bool {
 // resolveColumns resolves the DLVs of the header to columns, and records
 // the devices they refer to. It fails on a DLV that refers to a device
 // element the set lacks, and on a parameter group DLV (DDI DFFE) without
-// its PGN, start bit or stop bit.
-func (l *convertedTimeLog) resolveColumns(h *isoxml.TimeLogHeader, dets map[string]deviceElementRef) ([]timeLogColumn, error) {
+// its PGN, start bit or stop bit; a relaxed conversion skips the column.
+func (l *convertedTimeLog) resolveColumns(
+	h *isoxml.TimeLogHeader, dets map[string]deviceElementRef, tlg *isoxml.BinaryFileReference, r *relaxer,
+) ([]timeLogColumn, error) {
 	columns := make([]timeLogColumn, len(h.DataLogValues))
 	for i, dlv := range h.DataLogValues {
-		ref, ok := dets[dlv.DeviceElementIdRef]
-		if !ok {
-			return nil, fmt.Errorf("%w: DLV %d refers to device element %q", ErrInvalidReference, i, dlv.DeviceElementIdRef)
-		}
-		uid, err := toUID(ref.det.DeviceElementId)
+		ref, err := resolveColumn(&columns[i], dlv, h.DDIs[i], i, dets)
 		if err != nil {
-			return nil, fmt.Errorf("DLV %d: %w", i, err)
-		}
-		columns[i] = timeLogColumn{ddi: h.DDIs[i], det: uid}
-		if h.DDIs[i] == ddiPGN {
-			if !hasPGNAttrs(dlv) {
-				return nil, fmt.Errorf("%w: DLV %d has no PGN, start bit or stop bit", ErrInvalidTimeLog, i)
+			w := Warning{Kind: WarningSkippedValue, File: tlg.HeaderPath, TimeLog: tlg.Name, Element: fmt.Sprintf("DLV %d", i)}
+			if err := r.skip(err, w); err != nil {
+				return nil, err
 			}
-			columns[i].pgn = dlv.DataLogPGN
-			columns[i].pgnStartBit = uint32(dlv.DataLogPGNStartBit)
-			columns[i].pgnStopBit = uint32(dlv.DataLogPGNStopBit)
+			columns[i] = timeLogColumn{skip: true}
+			continue
 		}
 		if !slices.Contains(l.devices, ref.dvc) {
 			l.devices = append(l.devices, ref.dvc)
 		}
 	}
 	return columns, nil
+}
+
+// resolveColumn sets the column of the ith DLV and returns the device
+// element it refers to.
+func resolveColumn(c *timeLogColumn, dlv *isoxml.DataLogValue, ddi uint16, i int, dets map[string]deviceElementRef) (deviceElementRef, error) {
+	ref, ok := dets[dlv.DeviceElementIdRef]
+	if !ok {
+		return ref, fmt.Errorf("%w: DLV %d refers to device element %q", ErrInvalidReference, i, dlv.DeviceElementIdRef)
+	}
+	uid, err := toUID(ref.det.DeviceElementId)
+	if err != nil {
+		return ref, fmt.Errorf("DLV %d: %w", i, err)
+	}
+	*c = timeLogColumn{ddi: ddi, det: uid}
+	if ddi == ddiPGN {
+		if !hasPGNAttrs(dlv) {
+			return ref, fmt.Errorf("%w: DLV %d has no PGN, start bit or stop bit", ErrInvalidTimeLog, i)
+		}
+		c.pgn = dlv.DataLogPGN
+		c.pgnStartBit = uint32(dlv.DataLogPGNStartBit)
+		c.pgnStopBit = uint32(dlv.DataLogPGNStopBit)
+	}
+	return ref, nil
 }
 
 func convertRecord(rec *isoxml.TimeLogRecord, columns []timeLogColumn, loc *time.Location) (*Time, error) {
@@ -389,7 +460,7 @@ func convertRecord(rec *isoxml.TimeLogRecord, columns []timeLogColumn, loc *time
 	}
 	for i, c := range columns {
 		v, ok := rec.Value(i)
-		if !ok {
+		if !ok || c.skip {
 			continue
 		}
 		t.DataLogValue = append(t.DataLogValue, &DataLogValue{
@@ -422,8 +493,10 @@ func toUID(id string) (*UID, error) {
 	return &UID{Number: n, Uri: []string{id}}, nil
 }
 
-func deviceDescription(td *isoxml.ISO11783TaskData, devices []*isoxml.Device) (*ISO11783_TaskData, error) {
-	var p attrParser
+// deviceDescription converts the root attributes and the devices of
+// TASKDATA.XML, which is file in the set.
+func deviceDescription(td *isoxml.ISO11783TaskData, devices []*isoxml.Device, file string, r *relaxer) (*ISO11783_TaskData, error) {
+	p := attrParser{relax: r}
 	minor := uint32(p.number("VersionMinor", td.VersionMinorAttr, decimal, byteBits)) //nolint:gosec // G115: at most 8 bits.
 	dd := &ISO11783_TaskData{
 		VersionMajor:                   ISO11783_TaskData_VersionMajor(p.enum("VersionMajor", string(td.VersionMajorAttr))),
@@ -435,36 +508,78 @@ func deviceDescription(td *isoxml.ISO11783TaskData, devices []*isoxml.Device) (*
 		DataTransferOrigin:             ISO11783_TaskData_DataTransferOrigin(p.enum("DataTransferOrigin", string(td.DataTransferOriginAttr))),
 		DataTransferLanguage:           td.LangAttr,
 	}
+	p.drop(file, "ISO11783_TaskData")
 	if p.err != nil {
 		return nil, p.err
 	}
 	for _, dvc := range devices {
-		d, err := convertDevice(dvc)
+		d, err := convertDevice(dvc, file, r)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", dvc.DeviceId, err)
+			err = fmt.Errorf("%s: %w", dvc.DeviceId, err)
+			if err := r.skip(err, Warning{Kind: WarningSkippedElement, File: file, Element: dvc.DeviceId}); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		dd.Device = append(dd.Device, d)
 	}
 	return dd, nil
 }
 
-// attrParser parses ISOXML attributes that the model keeps as strings,
-// and keeps the first error.
+// attrParser parses ISOXML attributes that the model keeps as strings. In
+// strict mode it keeps the first error; in relaxed mode it keeps the
+// errors of the element at hand, for drop or take.
 type attrParser struct {
-	err error
+	err     error
+	relax   *relaxer
+	pending []attrError
+}
+
+type attrError struct {
+	name string
+	err  error
 }
 
 func (p *attrParser) fail(name, value string) {
+	err := fmt.Errorf("%w: %s %q", ErrInvalidDeviceDescription, name, value)
+	if p.relax.relaxed() {
+		p.pending = append(p.pending, attrError{name: name, err: err})
+		return
+	}
 	if p.err == nil {
-		p.err = fmt.Errorf("%w: %s %q", ErrInvalidDeviceDescription, name, value)
+		p.err = err
 	}
 }
 
-// number parses an unsigned number of at most bits bits.
+// drop warns, in relaxed mode, of each attribute of the element id that
+// did not parse and was converted as unset.
+func (p *attrParser) drop(file, id string) {
+	for _, a := range p.pending {
+		fields := strings.Fields(a.name)
+		element := id + " " + fields[len(fields)-1]
+		_ = p.relax.skip(a.err, Warning{Kind: WarningDroppedAttribute, File: file, Element: element}) // relaxed: no error.
+	}
+	p.pending = p.pending[:0]
+}
+
+// take returns, in relaxed mode, the first error of the element at hand,
+// which is then skipped.
+func (p *attrParser) take() error {
+	if len(p.pending) == 0 {
+		return nil
+	}
+	err := p.pending[0].err
+	p.pending = p.pending[:0]
+	return err
+}
+
+// number parses an unsigned number of at most bits bits; one that does
+// not parse is 0.
 func (p *attrParser) number(name, value string, base, bits int) uint64 {
 	v, err := strconv.ParseUint(value, base, bits)
 	if err != nil {
 		p.fail(name, value)
+		return 0
 	}
 	return v
 }
@@ -479,11 +594,12 @@ func (p *attrParser) ddi(name, value string) uint32 {
 	return uint32(p.number(name, value, hexadecimal, ddiBits)) //nolint:gosec // G115: at most 16 bits.
 }
 
-// hex decodes a hexadecimal attribute.
+// hex decodes a hexadecimal attribute; one that does not decode is empty.
 func (p *attrParser) hex(name, value string) []byte {
 	b, err := hex.DecodeString(value)
 	if err != nil {
 		p.fail(name, value)
+		return nil
 	}
 	return b
 }
@@ -496,12 +612,17 @@ func (p *attrParser) int32Value(name string, v int64) int64 {
 	return v
 }
 
-func convertDevice(dvc *isoxml.Device) (*Device, error) {
+// convertDevice converts a device of TASKDATA.XML, which is file in the
+// set. In relaxed mode, an attribute of the device or of a device element
+// that does not parse is converted as unset, and a device element with an
+// invalid ID, or a DPD, DPT or DVP with an attribute that does not parse
+// or lies out of range, is left out.
+func convertDevice(dvc *isoxml.Device, file string, r *relaxer) (*Device, error) {
 	id, err := toUID(dvc.DeviceId)
 	if err != nil {
 		return nil, err
 	}
-	var p attrParser
+	p := attrParser{relax: r}
 	d := &Device{
 		DeviceId:                id,
 		DeviceDesignator:        dvc.DeviceDesignator,
@@ -511,10 +632,14 @@ func convertDevice(dvc *isoxml.Device) (*Device, error) {
 		DeviceStructureLabel:    p.hex("DVC F", dvc.DeviceStructureLabel),
 		DeviceLocalizationLabel: p.hex("DVC G", dvc.DeviceLocalizationLabel),
 	}
+	p.drop(file, dvc.DeviceId)
 	for _, det := range dvc.DeviceElement {
 		id, err := toUID(det.DeviceElementId)
 		if err != nil {
-			return nil, err
+			if err := r.skip(err, Warning{Kind: WarningSkippedElement, File: file, Element: det.DeviceElementId}); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		e := &DeviceElement{
 			DeviceElementId:         id,
@@ -524,38 +649,59 @@ func convertDevice(dvc *isoxml.Device) (*Device, error) {
 			DeviceElementNumber:     uint32(det.DeviceElementNumber),
 			ParentObjectId:          uint32(det.ParentObjectId),
 		}
+		p.drop(file, det.DeviceElementId)
 		for _, dor := range det.DeviceObjectReference {
 			e.DeviceObjectReference = append(e.DeviceObjectReference, &DeviceObjectReference{DeviceObjectId: uint32(dor.DeviceObjectId)})
 		}
 		d.DeviceElement = append(d.DeviceElement, e)
 	}
+	// skipped warns of an element whose attributes did not parse, in
+	// relaxed mode, and reports whether it is left out.
+	skipped := func(kind string, oid uint16) bool {
+		err := p.take()
+		if err == nil {
+			return false
+		}
+		element := fmt.Sprintf("%s %s %d", dvc.DeviceId, kind, oid)
+		_ = r.skip(err, Warning{Kind: WarningSkippedElement, File: file, Element: element}) // relaxed: no error.
+		return true
+	}
 	for _, dpd := range dvc.DeviceProcessData {
-		d.DeviceProcessData = append(d.DeviceProcessData, &DeviceProcessData{
+		e := &DeviceProcessData{
 			DeviceProcessDataObjectId:       uint32(dpd.DeviceProcessDataObjectId),
 			DeviceProcessDataDdi:            p.ddi("DPD B", dpd.DeviceProcessDataDDI),
 			DeviceProcessDataProperty:       uint32(dpd.DeviceProcessDataProperty),
 			DeviceProcessDataTriggerMethods: uint32(dpd.DeviceProcessDataTriggerMethods),
 			DeviceProcessDataDesignator:     dpd.DeviceProcessDataDesignator,
 			DeviceValuePresentationObjectId: uint32(dpd.DeviceValuePresentationObjectId),
-		})
+		}
+		if !skipped("DPD", dpd.DeviceProcessDataObjectId) {
+			d.DeviceProcessData = append(d.DeviceProcessData, e)
+		}
 	}
 	for _, dpt := range dvc.DeviceProperty {
-		d.DeviceProperty = append(d.DeviceProperty, &DeviceProperty{
+		e := &DeviceProperty{
 			DevicePropertyObjectId:          uint32(dpt.DevicePropertyObjectId),
 			DevicePropertyDdi:               p.ddi("DPT B", dpt.DevicePropertyDDI),
 			DevicePropertyValue:             p.int32Value("DPT C", dpt.DevicePropertyValue),
 			DevicePropertyDesignator:        dpt.DevicePropertyDesignator,
 			DeviceValuePresentationObjectId: uint32(dpt.DeviceValuePresentationObjectId),
-		})
+		}
+		if !skipped("DPT", dpt.DevicePropertyObjectId) {
+			d.DeviceProperty = append(d.DeviceProperty, e)
+		}
 	}
 	for _, dvp := range dvc.DeviceValuePresentation {
-		d.DeviceValuePresentation = append(d.DeviceValuePresentation, &DeviceValuePresentation{
+		e := &DeviceValuePresentation{
 			DeviceValuePresentationObjectId: uint32(dvp.DeviceValuePresentationObjectId),
 			Offset:                          p.int32Value("DVP B", dvp.Offset),
 			Scale:                           float64(dvp.Scale),
 			NumberOfDecimals:                uint32(dvp.NumberOfDecimals),
 			UnitDesignator:                  dvp.UnitDesignator,
-		})
+		}
+		if !skipped("DVP", dvp.DeviceValuePresentationObjectId) {
+			d.DeviceValuePresentation = append(d.DeviceValuePresentation, e)
+		}
 	}
 	if p.err != nil {
 		return nil, p.err

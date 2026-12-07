@@ -48,11 +48,21 @@ type TimeLogFile struct {
 	TimeLog *TimeLog
 }
 
-// ReadOption configures ReadTimeLogSetZip.
+// ReadOption configures how a conversion reads its input: WithMaxBytes
+// limits an EFDI zip, and Relaxed skips what cannot be converted.
 type ReadOption func(*readConfig)
 
 type readConfig struct {
 	maxBytes int64
+	relax    *relaxer
+}
+
+func newReadConfig(opts []ReadOption) readConfig {
+	var cfg readConfig
+	for _, o := range opts {
+		o(&cfg)
+	}
+	return cfg
 }
 
 // WithMaxBytes limits the uncompressed bytes ReadTimeLogSetZip reads from
@@ -72,17 +82,19 @@ func WithMaxBytes(n int64) ReadOption {
 // slightly differently (EfdiTimeLog): it finds the device description by a
 // case-sensitive name ending in DeviceDescription.bin, and keeps the last
 // of two time logs with the same name.
+//
+// With Relaxed, an entry that cannot be read or is not a valid message is
+// left out with a warning; a zip whose time log entries are all left out
+// fails with ErrNoReadableTimeLog.
 func ReadTimeLogSetZip(r io.ReaderAt, size int64, opts ...ReadOption) (*TimeLogSet, error) {
-	var cfg readConfig
-	for _, o := range opts {
-		o(&cfg)
-	}
+	cfg := newReadConfig(opts)
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
 		return nil, fmt.Errorf("efdi: reading zip: %w", err)
 	}
 	remaining := cfg.maxBytes
 	set := &TimeLogSet{}
+	entries := 0
 	for _, f := range zr.File {
 		if f.FileInfo().IsDir() {
 			continue
@@ -92,23 +104,38 @@ func ReadTimeLogSetZip(r io.ReaderAt, size int64, opts ...ReadOption) (*TimeLogS
 		if !isDD && !strings.HasSuffix(base, ".bin") {
 			continue
 		}
+		if !isDD {
+			entries++
+		}
 		data, err := readEntry(f, cfg.maxBytes > 0, &remaining)
 		if err != nil {
-			return nil, err
-		}
-		if isDD {
-			dd := &ISO11783_TaskData{}
-			if err := proto.Unmarshal(data, dd); err != nil {
-				return nil, fmt.Errorf("efdi: %s: %w", f.Name, err)
+			if errors.Is(err, ErrSetTooLarge) {
+				return nil, err
 			}
-			set.DeviceDescription = dd
+			if err := cfg.relax.skip(err, Warning{Kind: WarningSkippedEntry, File: f.Name}); err != nil {
+				return nil, err
+			}
 			continue
 		}
-		tl := &TimeLog{}
-		if err := proto.Unmarshal(data, tl); err != nil {
-			return nil, fmt.Errorf("efdi: %s: %w", f.Name, err)
+		var m proto.Message = &TimeLog{}
+		if isDD {
+			m = &ISO11783_TaskData{}
 		}
-		set.TimeLogs = append(set.TimeLogs, &TimeLogFile{Name: f.Name, TimeLog: tl})
+		if err := proto.Unmarshal(data, m); err != nil {
+			err = fmt.Errorf("efdi: %s: %w", f.Name, err)
+			if err := cfg.relax.skip(err, Warning{Kind: WarningSkippedEntry, File: f.Name}); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if isDD {
+			set.DeviceDescription = m.(*ISO11783_TaskData) //nolint:forcetypeassert // made above.
+			continue
+		}
+		set.TimeLogs = append(set.TimeLogs, &TimeLogFile{Name: f.Name, TimeLog: m.(*TimeLog)}) //nolint:forcetypeassert // made above.
+	}
+	if cfg.relax.relaxed() && entries > 0 && len(set.TimeLogs) == 0 {
+		return nil, cfg.relax.fail()
 	}
 	return set, nil
 }
