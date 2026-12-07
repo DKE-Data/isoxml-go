@@ -126,7 +126,7 @@ func decodeElement(d *xml.Decoder, start *xml.StartElement, ptr any, n *elementN
 		v.Field(info.xmlName).Set(reflect.ValueOf(start.Name))
 	}
 	*n = elementNode{}
-	if err := decodeAttrs(start.Attr, v, info, n); err != nil {
+	if err := decodeAttrs(d, start, v, info, n); err != nil {
 		return err
 	}
 	for {
@@ -145,19 +145,26 @@ func decodeElement(d *xml.Decoder, start *xml.StartElement, ptr any, n *elementN
 	}
 }
 
-// decodeAttrs sets the attribute fields of v, keeps unknown attributes in
-// n and records which attributes were present where the tags say
-// otherwise.
-func decodeAttrs(attrs []xml.Attr, v reflect.Value, info *xmlTypeInfo, n *elementNode) error {
+// decodeAttrs sets the attribute fields of v from the attributes of start,
+// keeps unknown attributes in n and records which attributes were present
+// where the tags say otherwise. In a relaxed read (see Relaxed), a value
+// that does not parse is dropped and reported, as if it were absent.
+func decodeAttrs(d *xml.Decoder, start *xml.StartElement, v reflect.Value, info *xmlTypeInfo, n *elementNode) error {
 	var present uint64
-	for _, a := range attrs {
+	sink := sinkOf(d)
+	for _, a := range start.Attr {
 		i, known := info.attrByName[a.Name.Local]
 		if !known || isNamespaceDecl(a.Name) {
 			n.extraAttr(a)
 			continue
 		}
 		if err := setAttrValue(v.Field(info.attrs[i].index), a.Value); err != nil {
-			return err
+			if sink == nil {
+				return err
+			}
+			v.Field(info.attrs[i].index).SetZero()
+			sink.drop(d, start.Name.Local, a, err)
+			continue
 		}
 		present |= 1 << i
 		if a.Value == "" && v.Field(info.attrs[i].index).Kind() != reflect.String {
