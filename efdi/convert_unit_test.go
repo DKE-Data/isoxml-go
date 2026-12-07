@@ -113,31 +113,7 @@ func TestFromTaskDataSet_ConvertsFixedPositionValues(t *testing.T) {
 	assert.Equal(t, time.Date(1980, 1, 1+16954, 12, 0, 1, 0, time.UTC), p.GetGpsUtcTimestamp().AsTime())
 }
 
-func TestFromTaskDataSet_MissingDeviceElement(t *testing.T) {
-	const missing = `<TIM A="" D="4"><PTN A="" B=""/><DLV A="0001" B="" C="DET9"/></TIM>`
-	const fine = `<TIM A="" D="4"><PTN A="" B=""/><DLV A="0001" B="" C="DET1"/></TIM>`
-
-	_, err := efdi.FromTaskDataSet(unitSet(t, missing), time.UTC)
-	require.ErrorIs(t, err, efdi.ErrInvalidReference, "the device description of a single time log needs every DLV")
-
-	got, err := efdi.FromTaskDataSet(unitSet(t, missing, fine), time.UTC)
-	require.NoError(t, err)
-	assert.Empty(t, got.TimeLogs[0].TimeLog.GetTime(), "Java ends the time log before its first record with a value")
-	assert.Len(t, got.TimeLogs[1].TimeLog.GetTime(), 3)
-}
-
-func TestFromTaskDataSet_FailsLikeJava(t *testing.T) {
-	t.Run("empty binary file", func(t *testing.T) {
-		fsys := fstest.MapFS{
-			"TASKDATA.XML": {Data: []byte(unitTaskDataWith(`<TLG A="TLG00001" C="1"/>`))},
-			"TLG00001.XML": {Data: []byte(`<TIM A="" D="4"><PTN A="" B=""/></TIM>`)},
-			"TLG00001.BIN": {Data: nil},
-		}
-		set, err := isoxml.ReadTaskDataSet(fsys)
-		require.NoError(t, err)
-		_, err = efdi.FromTaskDataSet(set, time.UTC)
-		require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
-	})
+func TestFromTaskDataSet_Fails(t *testing.T) {
 	t.Run("unparsable header", func(t *testing.T) {
 		fsys := fstest.MapFS{
 			"TASKDATA.XML": {Data: []byte(unitTaskDataWith(`<TLG A="TLG00001" C="1"/>`))},
@@ -149,15 +125,15 @@ func TestFromTaskDataSet_FailsLikeJava(t *testing.T) {
 		_, err = efdi.FromTaskDataSet(set, time.UTC)
 		require.ErrorIs(t, err, isoxml.ErrInvalidTimeLogHeader)
 	})
-	t.Run("missing files are left out", func(t *testing.T) {
+	t.Run("missing files", func(t *testing.T) {
 		fsys := fstest.MapFS{
 			"TASKDATA.XML": {Data: []byte(unitTaskDataWith(`<TLG A="TLG00001" C="1"/>`))},
 		}
 		set, err := isoxml.ReadTaskDataSet(fsys)
 		require.NoError(t, err)
-		got, err := efdi.FromTaskDataSet(set, time.UTC)
-		require.NoError(t, err)
-		assert.Empty(t, got.TimeLogs)
+		_, err = efdi.FromTaskDataSet(set, time.UTC)
+		require.ErrorIs(t, err, isoxml.ErrMissingFile)
+		assert.ErrorContains(t, err, "TLG00001")
 	})
 }
 
@@ -246,9 +222,9 @@ func TestExport_Errors(t *testing.T) {
 	require.ErrorIs(t, err, efdi.ErrTimeLogNotFound)
 
 	unchanged := &efdi.TimeLogSet{}
-	got, err := unchanged.Export(efdi.ExportOptions{Skip: 5})
+	got, err := unchanged.Export(efdi.ExportOptions{Skip: -5})
 	require.NoError(t, err)
-	assert.Same(t, unchanged, got, "without TimeLog and ReplaceTime the set is exported unchanged")
+	assert.Same(t, unchanged, got, "without TimeLog, ReplaceTime and Skip the set is exported unchanged")
 }
 
 func TestExport_NegativeSkipCountsAsZero(t *testing.T) {
@@ -261,13 +237,15 @@ func TestExport_NegativeSkipCountsAsZero(t *testing.T) {
 	assert.True(t, at.Equal(got.TimeLogs[0].TimeLog.GetTime()[0].GetStart().AsTime()))
 }
 
-func TestWriteISOXML_RejectsWhatJavaCannotWrite(t *testing.T) {
+func TestWriteISOXML_RejectsInvalidDeviceDescriptions(t *testing.T) {
 	valid := func() *efdi.Device {
 		return &efdi.Device{
 			DeviceId: &efdi.UID{Number: 1}, ClientName: make([]byte, 8), DeviceLocalizationLabel: make([]byte, 7),
 			DeviceValuePresentation: []*efdi.DeviceValuePresentation{{DeviceValuePresentationObjectId: 1, Scale: 1}},
 			DeviceProcessData:       []*efdi.DeviceProcessData{{DeviceProcessDataObjectId: 2, DeviceProcessDataDdi: 1}},
-			DeviceElement:           []*efdi.DeviceElement{{DeviceElementObjectId: 3, DeviceElementType: efdi.DeviceElement_C_DEVICE}},
+			DeviceElement: []*efdi.DeviceElement{
+				{DeviceElementId: &efdi.UID{Number: 1}, DeviceElementObjectId: 3, DeviceElementType: efdi.DeviceElement_C_DEVICE},
+			},
 		}
 	}
 	cases := map[string]func(d *efdi.Device){
@@ -321,14 +299,9 @@ func TestWriteISOXML_RejectsWhatJavaCannotWrite(t *testing.T) {
 
 func zero() float64 { return 0 }
 
-func TestFromTaskDataSet_ParameterGroupNeedsItsAttributes(t *testing.T) {
-	const withoutBits = `<TIM A="" D="4"><PTN A="" B=""/><DLV A="DFFE" B="" C="DET1" D="61184"/></TIM>`
-	got, err := efdi.FromTaskDataSet(unitSet(t, withoutBits), time.UTC)
-	require.NoError(t, err)
-	assert.Empty(t, got.TimeLogs[0].TimeLog.GetTime(), "Java cannot parse the missing start and stop bits")
-
+func TestFromTaskDataSet_ParameterGroup(t *testing.T) {
 	const complete = `<TIM A="" D="4"><PTN A="" B=""/><DLV A="DFFE" B="" C="DET1" D="61184" E="0" F="7"/></TIM>`
-	got, err = efdi.FromTaskDataSet(unitSet(t, complete), time.UTC)
+	got, err := efdi.FromTaskDataSet(unitSet(t, complete), time.UTC)
 	require.NoError(t, err)
 	times := got.TimeLogs[0].TimeLog.GetTime()
 	require.Len(t, times, 3)
@@ -336,25 +309,6 @@ func TestFromTaskDataSet_ParameterGroupNeedsItsAttributes(t *testing.T) {
 	assert.Equal(t, uint64(61184), v.GetDataLogPgn())
 	assert.Equal(t, uint32(0), v.GetDataLogPgnStartBit())
 	assert.Equal(t, uint32(7), v.GetDataLogPgnStopBit())
-}
-
-// Java reads the GPS UTC time and date only when the header has both, so
-// a last record cut off inside the time alone still converts.
-func TestFromTaskDataSet_TruncatedRecord(t *testing.T) {
-	convert := func(header string, cut int) int {
-		fsys := unitFS(t, header)
-		bin := fsys["TLG00001.BIN"].Data
-		fsys["TLG00001.BIN"] = &fstest.MapFile{Data: bin[:len(bin)-cut]}
-		set, err := isoxml.ReadTaskDataSet(fsys)
-		require.NoError(t, err)
-		got, err := efdi.FromTaskDataSet(set, time.UTC)
-		require.NoError(t, err)
-		return len(got.TimeLogs[0].TimeLog.GetTime())
-	}
-	// Each record: time, north, east, H (4 bytes), value count, no values.
-	assert.Equal(t, 3, convert(`<TIM A="" D="4"><PTN A="" B="" H=""/></TIM>`, 3))
-	assert.Equal(t, 2, convert(`<TIM A="" D="4"><PTN A="" B="" H="" I=""/></TIM>`, 3))
-	assert.Equal(t, 2, convert(`<TIM A="" D="4"><PTN A="" B=""/></TIM>`, 6))
 }
 
 func TestDuplicateTimeLogs(t *testing.T) {
@@ -391,9 +345,10 @@ func TestExport_InvalidTimes(t *testing.T) {
 	_, err = set(timestamppb.New(at)).Export(efdi.ExportOptions{ReplaceTime: &yearZero})
 	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
 
-	got, err := set(nil).Export(efdi.ExportOptions{ReplaceTime: &at})
-	require.NoError(t, err, "a missing start counts as the epoch, as in protobuf-java")
-	assert.True(t, at.Equal(got.TimeLogs[0].TimeLog.GetTime()[0].GetStart().AsTime()))
+	_, err = set(nil).Export(efdi.ExportOptions{ReplaceTime: &at})
+	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog, "a record without a start cannot be moved")
+	assert.ErrorContains(t, err, "TLG00001")
+	assert.ErrorContains(t, err, "record 1")
 }
 
 func TestWriteISOXML_TimeLogLimits(t *testing.T) {
@@ -401,34 +356,27 @@ func TestWriteISOXML_TimeLogLimits(t *testing.T) {
 		DeviceId: &efdi.UID{Number: 1}, ClientName: make([]byte, 8), DeviceLocalizationLabel: make([]byte, 7),
 		DeviceElement: []*efdi.DeviceElement{{DeviceElementId: &efdi.UID{Number: 1}, DeviceElementType: efdi.DeviceElement_C_DEVICE}},
 	}
-	write := func(times ...*efdi.Time) (map[string][]byte, error) {
+	write := func(times ...*efdi.Time) error {
 		set := &efdi.TimeLogSet{
 			DeviceDescription: &efdi.ISO11783_TaskData{Device: []*efdi.Device{device}},
 			TimeLogs:          []*efdi.TimeLogFile{{Name: "TLG00001.bin", TimeLog: &efdi.TimeLog{Time: times}}},
 		}
-		var buf bytes.Buffer
-		if err := set.WriteISOXMLZip(&buf); err != nil {
-			return nil, err
-		}
-		return zipFiles(t, buf.Bytes()), nil
+		return set.WriteISOXMLZip(&bytes.Buffer{})
 	}
 	ok := &efdi.Time{Start: timestamppb.New(time.Unix(1_700_000_000, 0)), PositionStart: &efdi.Position{PositionNorth: 50}}
 
-	_, err := write(ok, &efdi.Time{Start: &timestamppb.Timestamp{Seconds: 1e17}})
-	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog, "Java ends the binary file before a time outside Instant's range")
+	err := write(ok, &efdi.Time{Start: &timestamppb.Timestamp{Seconds: 1e17}})
+	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog, "a time beyond the days a binary file counts")
 
-	_, err = write(&efdi.Time{Start: ok.GetStart(), PositionStart: &efdi.Position{PositionNorth: 1000}})
+	err = write(&efdi.Time{Start: ok.GetStart(), PositionStart: &efdi.Position{PositionNorth: 1000}})
 	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
 
-	_, err = write(&efdi.Time{Start: ok.GetStart(), DataLogValue: []*efdi.DataLogValue{
+	err = write(&efdi.Time{Start: ok.GetStart(), DataLogValue: []*efdi.DataLogValue{
 		{DeviceElementIdRef: &efdi.UID{Number: 1}, ProcessDataDdi: 0x10001},
 	}})
 	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
 	require.NotErrorIs(t, err, efdi.ErrInvalidDeviceDescription)
 
-	// Java's LocalDate.ofEpochDay fails on this day, before it adds the task.
-	files, err := write(&efdi.Time{Start: &timestamppb.Timestamp{Seconds: 365_242_000_000 * 86400}})
-	require.NoError(t, err)
-	assert.Len(t, files, 1, "only TASKDATA.XML")
-	assert.NotContains(t, string(files["TASKDATA.XML"]), "<TSK")
+	err = write(&efdi.Time{Start: &timestamppb.Timestamp{Seconds: 365_242_000_000 * 86400}})
+	require.ErrorIs(t, err, efdi.ErrInvalidTimeLog)
 }

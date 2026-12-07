@@ -19,7 +19,7 @@ import (
 // functions and checks that they write what the in-memory functions write:
 // the same EFDI zip byte for byte, the same ISOXML files byte for byte,
 // and the same error. runConvertCases compares the in-memory output with
-// Java's, so this holds the streaming output to Java's too.
+// the goldens, so this holds the streaming output to them too.
 func assertStreamMatchesMemory(t *testing.T, dir string, c *convertCase) {
 	t.Helper()
 	input := filepath.Join(dir, c.Input)

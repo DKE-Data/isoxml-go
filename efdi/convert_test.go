@@ -3,8 +3,8 @@ package efdi_test
 import (
 	"archive/zip"
 	"bytes"
-	"cmp"
 	"encoding/json"
+	"flag"
 	"io/fs"
 	"maps"
 	"os"
@@ -26,15 +26,18 @@ import (
 	"github.com/DKE-Data/isoxml-go/isoxml"
 )
 
-// convertGoldenDirEnv names a directory with a cases.json and the Java
-// goldens it lists, for example for IO-Tool's own fixtures, which may not be
+// convertGoldenDirEnv names a directory with a cases.json and the goldens
+// it lists, for example for IO-Tool's own fixtures, which may not be
 // published. testdata/convert/README.md describes the layout.
 const convertGoldenDirEnv = "EFDI_CONVERT_GOLDEN_DIR"
 
 const convertDir = "testdata/convert"
 
-// convertCase is one entry of a cases.json: an input, a conversion and the
-// output IO-Tool's Java code wrote for it.
+var updateGoldens = flag.Bool("update-goldens", false,
+	"rewrite the goldens of the cases from the conversions' output; review the difference before committing it")
+
+// convertCase is one entry of a cases.json: an input, a conversion and its
+// expected output.
 type convertCase struct {
 	Name string `json:"name"`
 	// Convert is isoxml-to-efdi, efdi-to-isoxml or export.
@@ -43,19 +46,15 @@ type convertCase struct {
 	Input string `json:"input"`
 	// InputType is isoxml or efdi, for export.
 	InputType string `json:"inputType"`
-	// Golden is Java's output, a zip or a directory.
+	// Golden is the expected output, a zip.
 	Golden      string `json:"golden"`
 	TimeZone    string `json:"timeZone"`
 	TimeLog     string `json:"timeLog"`
 	Skip        int    `json:"skip"`
 	ReplaceTime string `json:"replaceTime"`
-	// JavaEndsEarly lists time logs that Java ends early because its
-	// reader mistakes the type of a header value; Go converts more of
-	// their records, and Java's must be the first of Go's.
-	JavaEndsEarly []string `json:"javaEndsEarly"`
-	// JavaFails marks a case on which Java writes no usable output; Go
-	// must return an error.
-	JavaFails bool `json:"javaFails"`
+	// Error, when set, is part of the message of the error the conversion
+	// must fail with; the case has no golden.
+	Error string `json:"error"`
 }
 
 func TestConvert_Synthetic(t *testing.T) {
@@ -80,25 +79,30 @@ func runConvertCases(t *testing.T, dir string) {
 	for i := range cases {
 		c := &cases[i]
 		t.Run(c.Convert+"/"+c.Name, func(t *testing.T) {
-			assertStreamMatchesMemory(t, dir, c)
+			// Updating runs the cases in order, so a golden that is the input
+			// of a later case is rewritten first.
+			if !*updateGoldens {
+				assertStreamMatchesMemory(t, dir, c)
+			}
+			golden := filepath.Join(dir, c.Golden)
 			switch c.Convert {
 			case "isoxml-to-efdi":
 				got, err := isoxmlToEFDI(t, filepath.Join(dir, c.Input), c.TimeZone)
-				if c.JavaFails {
-					require.Error(t, err)
+				if failsAsExpected(t, c, err) {
 					return
 				}
-				require.NoError(t, err)
-				assertSetsEqual(t, readEFDI(t, filepath.Join(dir, c.Golden)), got, true, c.JavaEndsEarly)
+				updateEFDIGolden(t, golden, got)
+				assertSetsEqual(t, readEFDI(t, golden), got)
 			case "efdi-to-isoxml":
 				var buf bytes.Buffer
 				err := readEFDI(t, filepath.Join(dir, c.Input)).WriteISOXMLZip(&buf)
-				if c.JavaFails {
-					require.Error(t, err)
+				if failsAsExpected(t, c, err) {
 					return
 				}
-				require.NoError(t, err)
-				assertISOXMLEqual(t, readFiles(t, filepath.Join(dir, c.Golden)), zipFiles(t, buf.Bytes()))
+				if *updateGoldens {
+					require.NoError(t, os.WriteFile(golden, buf.Bytes(), 0o600))
+				}
+				assertISOXMLEqual(t, readFiles(t, golden), zipFiles(t, buf.Bytes()))
 			case "export":
 				assertExport(t, dir, c)
 			default:
@@ -106,6 +110,28 @@ func runConvertCases(t *testing.T, dir string) {
 			}
 		})
 	}
+}
+
+// failsAsExpected checks err against the case's Error and reports whether
+// the case expects an error.
+func failsAsExpected(t *testing.T, c *convertCase, err error) bool {
+	t.Helper()
+	if c.Error == "" {
+		require.NoError(t, err)
+		return false
+	}
+	require.ErrorContains(t, err, c.Error)
+	return true
+}
+
+func updateEFDIGolden(t *testing.T, golden string, set *efdi.TimeLogSet) {
+	t.Helper()
+	if !*updateGoldens {
+		return
+	}
+	var buf bytes.Buffer
+	require.NoError(t, set.WriteZip(&buf))
+	require.NoError(t, os.WriteFile(golden, buf.Bytes(), 0o600))
 }
 
 func assertExport(t *testing.T, dir string, c *convertCase) {
@@ -118,24 +144,20 @@ func assertExport(t *testing.T, dir string, c *convertCase) {
 	case "isoxml":
 		var err error
 		set, err = isoxmlToEFDI(t, input, c.TimeZone)
-		if c.JavaFails {
-			require.Error(t, err)
+		if failsAsExpected(t, c, err) {
 			return
 		}
-		require.NoError(t, err)
 	default:
 		t.Fatalf("unknown input type %q", c.InputType)
 	}
 	got, err := set.Export(exportOptions(t, c))
-	if c.JavaFails {
-		require.Error(t, err)
+	if failsAsExpected(t, c, err) {
 		return
 	}
-	require.NoError(t, err)
-	// Export of an unchanged set keeps the zip's names and order; Java's
-	// keeps the names in hash order.
-	ordered := c.ReplaceTime != "" || c.TimeLog != ""
-	assertSetsEqual(t, readEFDI(t, filepath.Join(dir, c.Golden)), roundTrip(t, got), ordered, nil)
+	got = roundTrip(t, got)
+	golden := filepath.Join(dir, c.Golden)
+	updateEFDIGolden(t, golden, got)
+	assertSetsEqual(t, readEFDI(t, golden), got)
 }
 
 func exportOptions(t *testing.T, c *convertCase) efdi.ExportOptions {
@@ -196,53 +218,24 @@ func readEFDI(t *testing.T, file string) *efdi.TimeLogSet {
 }
 
 // assertSetsEqual compares two time log sets with proto.Equal: the device
-// description and each time log by name, and with ordered the order of the
-// time logs. Java orders the devices of a set with one time log by a
-// random key, so their order counts only when the set has more.
-func assertSetsEqual(t *testing.T, java, got *efdi.TimeLogSet, ordered bool, javaEndsEarly []string) {
+// description and each time log, in order and by name.
+func assertSetsEqual(t *testing.T, want, got *efdi.TimeLogSet) {
 	t.Helper()
-	wantDD, gotDD := java.DeviceDescription, got.DeviceDescription
-	require.Equal(t, wantDD == nil, gotDD == nil, "device description present")
-	if len(java.TimeLogs) == 1 && wantDD != nil {
-		wantDD, gotDD = sortedDevices(wantDD), sortedDevices(gotDD)
-	}
-	if wantDD != nil {
-		assertProtoEqual(t, wantDD, gotDD, "device description")
+	require.Equal(t, want.DeviceDescription == nil, got.DeviceDescription == nil, "device description present")
+	if want.DeviceDescription != nil {
+		assertProtoEqual(t, want.DeviceDescription, got.DeviceDescription, "device description")
 	}
 	names := func(s *efdi.TimeLogSet) []string {
 		var n []string
 		for _, f := range s.TimeLogs {
 			n = append(n, f.Name)
 		}
-		if !ordered {
-			slices.Sort(n)
-		}
 		return n
 	}
-	require.Equal(t, names(java), names(got))
-	for i, want := range java.TimeLogs {
-		g := got.TimeLogs[slices.IndexFunc(got.TimeLogs, func(f *efdi.TimeLogFile) bool { return f.Name == want.Name })]
-		if ordered {
-			g = got.TimeLogs[i]
-		}
-		if slices.Contains(javaEndsEarly, want.TimeLog.GetFilename()) {
-			n := len(want.TimeLog.GetTime())
-			require.Greater(t, len(g.TimeLog.GetTime()), n, "%s: Go converts more records than Java", want.Name)
-			prefix := proto.CloneOf(g.TimeLog)
-			prefix.Time = prefix.Time[:n]
-			assertProtoEqual(t, want.TimeLog, prefix, want.Name+", Java's records against Go's first ones")
-			continue
-		}
-		assertProtoEqual(t, want.TimeLog, g.TimeLog, want.Name)
+	require.Equal(t, names(want), names(got))
+	for i, w := range want.TimeLogs {
+		assertProtoEqual(t, w.TimeLog, got.TimeLogs[i].TimeLog, w.Name)
 	}
-}
-
-func sortedDevices(dd *efdi.ISO11783_TaskData) *efdi.ISO11783_TaskData {
-	c := proto.CloneOf(dd)
-	slices.SortStableFunc(c.Device, func(a, b *efdi.Device) int {
-		return cmp.Compare(a.GetDeviceId().GetNumber(), b.GetDeviceId().GetNumber())
-	})
-	return c
 }
 
 // assertProtoEqual checks proto.Equal and shows a diff only on failure:
@@ -256,10 +249,10 @@ func assertProtoEqual(t *testing.T, want, got proto.Message, what string) {
 
 // assertISOXMLEqual compares two ISOXML sets by file name ignoring case:
 // XML files by their canonical form, other files byte for byte.
-func assertISOXMLEqual(t *testing.T, java, got map[string][]byte) {
+func assertISOXMLEqual(t *testing.T, want, got map[string][]byte) {
 	t.Helper()
-	require.ElementsMatch(t, slices.Collect(maps.Keys(java)), slices.Collect(maps.Keys(got)))
-	for name, want := range java {
+	require.ElementsMatch(t, slices.Collect(maps.Keys(want)), slices.Collect(maps.Keys(got)))
+	for name, want := range want {
 		if strings.HasSuffix(name, ".XML") {
 			w, err := isoxml.CanonicalXML(bytes.NewReader(want))
 			require.NoError(t, err, name)
@@ -272,8 +265,7 @@ func assertISOXMLEqual(t *testing.T, java, got map[string][]byte) {
 	}
 }
 
-// readFiles reads a zip or a directory into a map by upper-case base name:
-// Java names time log files TLG00001.xml and .bin.
+// readFiles reads a zip or a directory into a map by upper-case base name.
 func readFiles(t *testing.T, p string) map[string][]byte {
 	t.Helper()
 	info, err := os.Stat(p)

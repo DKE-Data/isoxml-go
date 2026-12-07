@@ -23,9 +23,9 @@ the spelling of doubles (`12.0` against `12`) differ. Compare parsed JSON.
 
 ## Converting between ISOXML and EFDI
 
-The conversions match IO-Tool's Java code: `FromTaskDataSet` is
-`MainIsoXmlParser.efdi`, `TimeLogSet.Export` is the EFDI download
-(`timelog`, `skip` and `replaceTime`), and `WriteISOXML` is
+The conversions replace IO-Tool's Java code: `FromTaskDataSet` replaces
+`MainIsoXmlParser.efdi`, `TimeLogSet.Export` the EFDI download
+(`timelog`, `skip` and `replaceTime`), and `WriteISOXML`
 `MainEfdiParser.isoxml`. `TimeLogSet` is the zip agrirouter and IO-Tool
 exchange: a `DeviceDescription.bin` and one `TimeLog` per other `.bin`
 entry.
@@ -61,18 +61,28 @@ if err != nil {
 return read.WriteISOXMLZip(out)
 ```
 
-Java's output is reproduced exactly, including its oddities, so that a
-service that replaces IO-Tool's Java backend gives its users the same
-files. The doc comments of `FromTaskDataSet`, `Export` and `WriteISOXML`
-list them, among them: the device process data property is not converted
-to EFDI, `Skip` drops single records only together with `ReplaceTime`,
-coordinates are truncated rather than rounded, and the time log length
-(`TLG B`) counts values a record logs twice. `FromTaskDataSet` differs from
-Java where Java's reader mistakes the type of a header value and drops
-every record: it converts time logs whose header fixes the position status,
-PDOP, HDOP or number of satellites. It keeps the device order of
-TASKDATA.XML, which Java randomises. Where Java writes a broken set or
-none, the conversions return an error.
+The conversions follow ISO 11783-10 and the EFDI model, not the bugs of
+IO-Tool's Java code, which earlier versions reproduced (see the
+[CHANGELOG](../CHANGELOG.md)). They carry every value at its full width and
+keep the sign of negative ISOXML IDs; they tell value columns apart by
+device element and DDI, write each position status as recorded and the
+time log length (`TLG B`) as the length of the file, and round
+coordinates to the 10⁻⁷ degrees of a binary time log. They read binary
+time logs by their layout, so a record's time need not follow the one
+before. `Skip` leaves out
+the first records of each exported time log, with or without
+`ReplaceTime`.
+
+Broken input is an error, not a set cut short, left out or read as 0: a
+truncated or unreadable time log record, a missing time log file, a DLV that refers to a missing device element
+or a parameter group DLV without its PGN, a device attribute that does not
+parse, a reference to a missing device object, and a value that does not
+fit its ISOXML field. The errors wrap `ErrInvalidTimeLog`,
+`ErrInvalidReference`, `ErrInvalidDeviceDescription` or, for a missing
+or unparsable time log file, `isoxml.ErrMissingFile` and
+`isoxml.ErrInvalidTimeLogHeader`, and name the time log and the record or
+DLV. The doc comments of `FromTaskDataSet`, `Export`
+and `WriteISOXML` list them.
 
 `FromTaskDataSet` holds the converted records in memory, about 25 times
 the size of the binary time log files. For sets of more than a few MB, use

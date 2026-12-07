@@ -185,6 +185,65 @@ Every pull request that changes the library adds a line under
 
 ### Changed
 
+- **efdi:** **Breaking:** the conversions between ISOXML and EFDI no longer
+  reproduce the bugs of IO-Tool's Java converter; they follow ISO 11783-10
+  and the EFDI model, so their output changes and broken input that Java
+  cut short or wrote broken is now an error. No exported name or signature
+  changed, except that the internal Java helpers are gone. In detail:
+  - `FromTaskDataSet` carries the device process data property (DPD C)
+    and the time log type (TLG C), keeps the sign of negative ISOXML IDs in
+    UID numbers (`DVC-1` is -1), reads the position status and number of
+    satellites as unsigned bytes, and converts an empty binary file to a
+    `TimeLog` without records. It reads the records of a binary time log by
+    their layout: a record more than three days after the previous one, or
+    earlier than it, is converted, where the decoder's resynchronisation,
+    like Java's, took it for damage and skipped it.
+  - `FromTaskDataSet` fails, naming the time log and the record or DLV,
+    where Java ended the time log early, left it out or read 0: on a
+    truncated record or a value index the header lacks, a parameter group
+    DLV without its PGN, start bit or stop bit, a TLG C that is not a
+    number (`ErrInvalidTimeLog`), a DLV that refers to a missing device
+    element, whatever the number of time logs (`ErrInvalidReference`), a
+    time log whose header or binary file is missing
+    (`isoxml.ErrMissingFile`), and a device attribute that does not parse
+    or a property value or offset beyond 32 bits
+    (`ErrInvalidDeviceDescription`).
+  - `WriteISOXML` tells value columns apart by device element and DDI
+    (Java merged columns whose device element number XOR DDI was equal and
+    wrote values into the wrong column), lets a device element refer to
+    each process data and property DDI once (Java de-duplicated by a hash
+    that ignored the DDI), writes the position status as recorded (fixed
+    when it does not vary, logged otherwise; Java fixed the last valid one),
+    the altitude in millimetres (Java multiplied it by 1000), coordinates
+    rounded rather than truncated to 10⁻⁷ degrees, and `TLG B` as the
+    length of the binary file (Java counted values a record logs twice).
+  - `WriteISOXML` fails where Java wrote a wrapped or partial result: on a
+    value, offset, property value or altitude beyond 32 bits, a position
+    status beyond a byte or a record time outside the days a binary file
+    counts (`ErrInvalidTimeLog` or `ErrInvalidDeviceDescription`), a record
+    value that refers to a missing device element (`ErrInvalidReference`;
+    Java kept the task without files), and a reference to a missing device
+    object or one of the wrong kind, a missing parent, duplicate object IDs
+    or device element UIDs (`ErrInvalidDeviceDescription`). A value
+    presentation reference of 65535, ISO 11783-10's null object ID, means
+    none, as 0 does. A parent may now follow its child. Of two process data
+    of one device element with the same DDI, the first is referred to. Time
+    logs without records are still left out, as an ISOXML task needs the
+    day of a first record.
+  - `Export` applies `Skip` on its own, and to each exported time log: it
+    leaves out the first `Skip` records of every time log, with or without
+    `ReplaceTime`; Java applied it only with `ReplaceTime` and carried it
+    over into the next time log. A time log that `Skip` empties is exported
+    without records, and moving records keeps the other fields of the time
+    log. A record without a start fails with `ErrInvalidTimeLog` when the
+    records are moved; Java moved it as if it started in 1970.
+
+  Migration: callers that relied on Java's output must accept the corrected
+  one; input that now fails needs fixing at its source, or the relaxed mode
+  that a later release adds. The conversion goldens are now the reviewed Go
+  output; `-update-goldens` rewrites them, and `generate.sh` writes Java's
+  output to a separate directory for comparison.
+
 - **Breaking:** every element type of the model now has `UnmarshalXML` and
   `MarshalXML` methods and an unexported field, so that reading and writing
   a file keeps what the struct fields cannot hold. Attributes and child

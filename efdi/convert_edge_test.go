@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,41 +16,77 @@ import (
 	"github.com/DKE-Data/isoxml-go/efdi"
 )
 
-const syntheticEdgeZip = "testdata/convert/synthetic-edge.efdi.zip"
+const (
+	syntheticEdgeZip      = "testdata/convert/synthetic-edge.efdi.zip"
+	syntheticEdgeValidZip = "testdata/convert/synthetic-edge-valid.efdi.zip"
+)
 
-// TestSyntheticEdge_MatchesSource keeps the committed EFDI set
-// synthetic-edge.efdi.zip in step with syntheticEdgeSet. Run `go test -run
+// TestSyntheticEdge_MatchesSource keeps the committed EFDI sets
+// synthetic-edge.efdi.zip and synthetic-edge-valid.efdi.zip in step with
+// syntheticEdgeSet and syntheticEdgeValidSet. Run `go test -run
 // TestSyntheticEdge -update-convert-fixture` after changing the source,
-// then regenerate the Java goldens as testdata/convert/README.md describes.
+// then rewrite the goldens with -update-goldens (testdata/convert/README.md).
 func TestSyntheticEdge_MatchesSource(t *testing.T) {
-	want := syntheticEdgeSet()
-	if *updateConvertFixture {
-		var buf bytes.Buffer
-		require.NoError(t, want.WriteZip(&buf))
-		require.NoError(t, os.WriteFile(syntheticEdgeZip, buf.Bytes(), 0o600))
+	for file, want := range map[string]*efdi.TimeLogSet{
+		syntheticEdgeZip:      syntheticEdgeSet(),
+		syntheticEdgeValidZip: syntheticEdgeValidSet(),
+	} {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			if *updateConvertFixture {
+				var buf bytes.Buffer
+				require.NoError(t, want.WriteZip(&buf))
+				require.NoError(t, os.WriteFile(file, buf.Bytes(), 0o600))
+			}
+			got := readEFDI(t, file)
+			assert.True(t, proto.Equal(want.DeviceDescription, got.DeviceDescription), "device description; run with -update-convert-fixture")
+			require.Len(t, got.TimeLogs, len(want.TimeLogs))
+			for i, f := range want.TimeLogs {
+				assert.Equal(t, f.Name, got.TimeLogs[i].Name)
+				assert.True(t, proto.Equal(f.TimeLog, got.TimeLogs[i].TimeLog), "%s; run with -update-convert-fixture", f.Name)
+			}
+		})
 	}
-	got := readEFDI(t, syntheticEdgeZip)
-	assert.True(t, proto.Equal(want.DeviceDescription, got.DeviceDescription), "device description; run with -update-convert-fixture")
-	require.Len(t, got.TimeLogs, len(want.TimeLogs))
-	for i, f := range want.TimeLogs {
-		assert.Equal(t, f.Name, got.TimeLogs[i].Name)
-		assert.True(t, proto.Equal(f.TimeLog, got.TimeLogs[i].TimeLog), "%s; run with -update-convert-fixture", f.Name)
-	}
-	assert.Equal(t, filepath.Base(syntheticEdgeZip), "synthetic-edge.efdi.zip")
+}
+
+// syntheticEdgeValidSet is syntheticEdgeSet without what ISO 11783-10
+// cannot hold, so that WriteISOXML converts it: references to a value
+// presentation and to missing objects, a missing parent, values beyond 32
+// bits and the time log that refers to a device element the description
+// lacks. It keeps process data that differ only in their DDI, a property
+// referred to twice, two (device element, DDI) pairs with the same XOR, a
+// value logged twice in a record, a position status that varies and is
+// once reserved (9), an altitude, nanoseconds, text outside the BMP, a
+// time log without records and one in a subdirectory.
+func syntheticEdgeValidSet() *efdi.TimeLogSet {
+	set := syntheticEdgeSet()
+	dvc := set.DeviceDescription.GetDevice()[0]
+	dvc.DeviceValuePresentation[1].Offset = 2_000_000_000
+	dvc.DeviceProcessData[5].DeviceValuePresentationObjectId = 0
+	dvc.DeviceProperty[0].DevicePropertyValue = -2_000_000_000
+	root := dvc.DeviceElement[0]
+	root.DeviceObjectReference = slices.DeleteFunc(root.DeviceObjectReference, func(r *efdi.DeviceObjectReference) bool {
+		return r.GetDeviceObjectId() == 1 || r.GetDeviceObjectId() == 77
+	})
+	dvc.DeviceElement[2].ParentObjectId = 31
+	first := set.TimeLogs[0].TimeLog.GetTime()[0]
+	first.DataLogValue[4].ProcessDataValue = 2_000_000_000
+	set.TimeLogs = slices.DeleteFunc(set.TimeLogs, func(f *efdi.TimeLogFile) bool { return f.Name == "TLG00004.bin" })
+	return set
 }
 
 // syntheticEdgeSet is an invented EFDI time log set with the cases where
-// IO-Tool's EFDI to ISOXML conversion does something particular:
-//   - process data that agree in property, trigger methods, designator and
-//     value presentation, referred to by one device element (one DOR),
-//   - a property referred to twice (two DORs), references to a value
-//     presentation and to a missing object (none), a missing parent,
-//   - offsets and values beyond 32 bits, a reference to a missing value
-//     presentation, designators and units outside the BMP,
-//   - two (device element, DDI) pairs with the same XOR (one column), a
-//     value logged twice in a record, an invalid position status, an
-//     altitude beyond the 32-bit range once multiplied by 1000, and
-//     nanoseconds,
+// IO-Tool's Java converter did something particular. WriteISOXML rejects
+// it, for its first error (an offset beyond 32 bits); syntheticEdgeValidSet
+// leaves out what cannot be written. It holds:
+//   - process data that differ only in their DDI, referred to by one device
+//     element, and a property referred to twice,
+//   - references to a value presentation and to a missing object, a
+//     missing parent and a reference to a missing value presentation,
+//   - offsets, a property value and a logged value beyond 32 bits, and
+//     designators and units outside the BMP,
+//   - two (device element, DDI) pairs with the same XOR, a value logged
+//     twice in a record, a position status that varies and is once
+//     reserved (9), an altitude of 3,000,000 mm, and nanoseconds,
 //   - a time log without records, one with a device element that the
 //     description lacks, and one in a subdirectory.
 func syntheticEdgeSet() *efdi.TimeLogSet {
