@@ -50,6 +50,9 @@ type Warning struct {
 // String describes the warning with its location.
 func (w Warning) String() string {
 	if w.Kind == WarningSkippedRecord {
+		if w.File == "" {
+			return fmt.Sprintf("%s: %v", w.Kind, w.Err)
+		}
 		return fmt.Sprintf("%s: %s: %v", w.File, w.Kind, w.Err)
 	}
 	return fmt.Sprintf("%s:%d:%d: %s: %s %s=%q: %v", w.File, w.Line, w.Column, w.Kind, w.Element, w.Attribute, w.Value, w.Err)

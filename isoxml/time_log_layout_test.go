@@ -105,6 +105,7 @@ func TestTimeLogDecoder_RelaxedSkipsBrokenRecords(t *testing.T) {
 		assert.Equal(t, isoxml.WarningSkippedRecord, x.Kind)
 		assert.Equal(t, want.Record, x.Record)
 		assert.Empty(t, x.File)
+		assert.Equal(t, "skipped record: "+want.Error(), x.String())
 		var recErr *isoxml.TimeLogRecordError
 		require.ErrorAs(t, x.Err, &recErr)
 		assert.Equal(t, want, *recErr)

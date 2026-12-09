@@ -67,7 +67,8 @@ const (
 	// record.
 	TimeLogIssueTruncated TimeLogIssue = "truncated record"
 	// TimeLogIssueValueIndex: a value index has no DLV in the header.
-	// Decoding goes on after the record, whose end its value count gives.
+	// Decoding goes on after the record, whose end its value count gives;
+	// when that end lies beyond the end of the file, decoding ends.
 	TimeLogIssueValueIndex TimeLogIssue = "value index out of range"
 )
 
@@ -140,6 +141,10 @@ func (r *TimeLogRecord) Value(index int) (int32, bool) {
 // A record that cannot be read whole is a *TimeLogRecordError: one cut off
 // by the end of the file, and one with a value index that the header lacks.
 // With Relaxed, the decoder skips such a record instead and adds a warning.
+// The layout has no markers to realign on: stray bytes shift every later
+// record, which usually shows as a value index the header lacks, and a
+// shifted value count that runs past the end of the file ends the decoding
+// there. A shifted record can also decode without an error.
 type TimeLogDecoder struct {
 	header *TimeLogHeader
 	r      *bufio.Reader

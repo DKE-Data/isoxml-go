@@ -72,7 +72,7 @@ func syntheticTimeLog1() []byte {
 	b = b.time(day, ms+1000).fullPosition(-339000000, 184000000).values([2]int32{1, 100}, [2]int32{1, 200})
 	// earlier than before, no values
 	b = b.time(day, ms+500).fullPosition(525000002, 134000002).values()
-	// bytes that form no plausible time, then a record
+	// stray bytes, then a record
 	b = append(b, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF)
 	b = b.time(day, ms+2000).fullPosition(525000003, 134000003).values([2]int32{0, 1})
 	// a value index the header does not declare
