@@ -56,8 +56,10 @@ func (b tlgBytes) fullPosition(north, east int32) tlgBytes {
 	return b.i32(north).i32(east).i32(-1234).u8(4).i16(12).i16(-5).u8(200).u32(0xFFFFFFFF).u16(16950)
 }
 
-// syntheticTimeLog1 exercises every position field and each damage the
-// decoder recovers from. See testdata/README.md.
+// syntheticTimeLog1 exercises every position field, repeated and earlier
+// times, and damage: stray bytes, which the decoder reads as a record with
+// a value index the header lacks, and after which IO-Tool's Java decoder
+// resynchronised. See testdata/README.md.
 func syntheticTimeLog1() []byte {
 	const day, ms = 16950, 28_800_000
 	var b tlgBytes
@@ -70,7 +72,7 @@ func syntheticTimeLog1() []byte {
 	b = b.time(day, ms+1000).fullPosition(-339000000, 184000000).values([2]int32{1, 100}, [2]int32{1, 200})
 	// earlier than before, no values
 	b = b.time(day, ms+500).fullPosition(525000002, 134000002).values()
-	// bytes that form no plausible time, then a record
+	// stray bytes, then a record
 	b = append(b, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF)
 	b = b.time(day, ms+2000).fullPosition(525000003, 134000003).values([2]int32{0, 1})
 	// a value index the header does not declare

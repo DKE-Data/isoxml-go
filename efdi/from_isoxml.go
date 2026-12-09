@@ -184,7 +184,7 @@ func convertTimeLogs(
 			continue
 		}
 		total++
-		dec, err := openLayoutDecoder(set, &ref)
+		dec, err := set.OpenTimeLog(&ref)
 		if err != nil {
 			err = fmt.Errorf("efdi: %s: %w", ref.Name, err)
 			if err := r.skip(err, Warning{Kind: WarningSkippedTimeLog, TimeLog: ref.Name}); err != nil {
@@ -243,7 +243,7 @@ type timeLogColumn struct {
 // it with the number of its records and a source that converts them anew
 // on each read.
 func checkTimeLog(
-	ctx context.Context, set *isoxml.TaskDataSet, ref *isoxml.BinaryFileReference, dec *layoutDecoder,
+	ctx context.Context, set *isoxml.TaskDataSet, ref *isoxml.BinaryFileReference, dec *isoxml.TimeLogDecoder,
 	dets map[string]deviceElementRef, loc *time.Location, r *relaxer,
 ) (*convertedTimeLog, error) {
 	l := &convertedTimeLog{}
@@ -262,7 +262,7 @@ func checkTimeLog(
 	}
 	src := &TimeLogSource{Name: ref.Name + ".bin", head: &TimeLog{Filename: ref.Name, TimeLogType: TimeLog_TimeLogType(typ)}, owned: true}
 	src.open = func() (recordReader, error) {
-		d, err := openLayoutDecoder(set, ref)
+		d, err := set.OpenTimeLog(ref)
 		if err != nil {
 			return nil, fmt.Errorf("efdi: %s: %w", ref.Name, err)
 		}
@@ -280,16 +280,16 @@ func checkTimeLog(
 		if errors.Is(err, io.EOF) {
 			break
 		}
-		if err != nil {
-			return nil, err
-		}
-		if err := checkRecord(rec, read+1); err != nil {
+		if err := recordError(err); err != nil {
 			w := Warning{Kind: WarningSkippedRecord, File: ref.BinaryPath, TimeLog: ref.Name, Record: read + 1}
 			if err := r.skip(err, w); err != nil {
 				return nil, err
 			}
 			l.skipped++
 			continue
+		}
+		if err != nil {
+			return nil, err
 		}
 		if _, err := rec.Time.Time(loc); err != nil {
 			return nil, err
@@ -299,26 +299,27 @@ func checkTimeLog(
 	return l, nil
 }
 
-// checkRecord fails on a record, the nth of its time log, that cannot be
-// read whole: a truncated record and one with a value index that the
-// header lacks. The records are read by their layout (see layoutDecoder),
-// so a record's time may be anything a record can hold.
-func checkRecord(rec *isoxml.TimeLogRecord, n int) error {
-	switch rec.Issue {
-	case isoxml.TimeLogIssueTruncated, isoxml.TimeLogIssueValueIndex:
-		return fmt.Errorf("%w: record %d at byte %d: %s", ErrInvalidTimeLog, n, rec.Offset, rec.Issue)
+// recordError turns the decoder's error for a record that cannot be read
+// whole, a truncated record or one with a value index that the header
+// lacks, into ErrInvalidTimeLog, and returns nil for any other error. The
+// decoder reads records by their layout, so a record's time may be
+// anything a record can hold, and goes on after such a record.
+func recordError(err error) error {
+	var recErr *isoxml.TimeLogRecordError
+	if !errors.As(err, &recErr) {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("%w: record %d at byte %d: %s", ErrInvalidTimeLog, recErr.Record, recErr.Offset, recErr.Issue)
 }
 
 // tlgRecords converts the records of a time log.
 type tlgRecords struct {
 	name    string
-	dec     *layoutDecoder
+	dec     *isoxml.TimeLogDecoder
 	columns []timeLogColumn
 	loc     *time.Location
 	n       int
-	// relaxed skips the records that checkRecord rejects, which the check
+	// relaxed skips the records that recordError rejects, which the check
 	// of the time log has warned about.
 	relaxed bool
 }
@@ -330,11 +331,11 @@ func (r *tlgRecords) next() (*Time, error) {
 			return nil, io.EOF
 		}
 		r.n++
-		if err == nil {
-			err = checkRecord(rec, r.n)
-			if err != nil && r.relaxed {
+		if bad := recordError(err); bad != nil {
+			if r.relaxed {
 				continue
 			}
+			err = bad
 		}
 		var t *Time
 		if err == nil {

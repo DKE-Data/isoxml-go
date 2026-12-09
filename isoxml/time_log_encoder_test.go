@@ -63,34 +63,25 @@ func TestTimeLogEncoder_RewritesKvernelandByteForByte(t *testing.T) {
 }
 
 // TestTimeLogEncoder_SyntheticRecordsDecodeBack writes the records read
-// from the damaged synthetic time logs. The damage is not written back:
-// the stray bytes and the undeclared value index are gone and the cut-off
-// record is left out, so those records decode without their issue. Every
-// other record, including those with a repeated or earlier time, decodes
-// to the record read.
+// from the synthetic time logs, skipping the broken ones, and decodes them
+// back to the records read.
 func TestTimeLogEncoder_SyntheticRecordsDecodeBack(t *testing.T) {
 	for _, name := range []string{"TLG00001", "TLG00002"} {
 		header := readHeader(t, "synthetic-timelog", name)
 		original, err := os.ReadFile(filepath.Join(fixtureRoot, "synthetic-timelog", name+".BIN"))
 		require.NoError(t, err)
 		var records []*isoxml.TimeLogRecord
-		for _, rec := range decodeAll(t, header, original) {
-			if rec.Issue != isoxml.TimeLogIssueTruncated {
-				records = append(records, rec)
-			}
+		for rec, err := range isoxml.NewTimeLogDecoder(header, bytes.NewReader(original), isoxml.Relaxed(nil)).Records() {
+			require.NoError(t, err)
+			records = append(records, rec)
 		}
+		require.NotEmpty(t, records, name)
 		got := decodeAll(t, header, encodeAll(t, header, records))
 		require.Len(t, got, len(records), name)
 		for i, want := range records {
 			assert.Equal(t, want.Time, got[i].Time, "%s record %d", name, i)
 			assert.Equal(t, want.Position, got[i].Position, "%s record %d", name, i)
 			assert.Equal(t, want.Values, got[i].Values, "%s record %d", name, i)
-			switch want.Issue {
-			case isoxml.TimeLogIssueSkippedBytes, isoxml.TimeLogIssueValueIndex:
-				assert.Empty(t, got[i].Issue, "%s record %d", name, i)
-			default:
-				assert.Equal(t, want.Issue, got[i].Issue, "%s record %d", name, i)
-			}
 		}
 	}
 }

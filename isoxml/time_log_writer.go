@@ -15,8 +15,9 @@ import (
 )
 
 var (
-	// ErrInvalidTimeLogRecord means that a record cannot be written in the
-	// layout of its header.
+	// ErrInvalidTimeLogRecord means that a record does not fit the layout
+	// of its header: the encoder cannot write it, or the decoder cannot
+	// read it whole (see TimeLogRecordError).
 	ErrInvalidTimeLogRecord = errors.New("invalid time log record")
 	// ErrTimeOutOfRange means that a time cannot be stored in a time log:
 	// it lies before 1980-01-01 or more than 65535 days after it.
@@ -161,8 +162,8 @@ var timeLogEpoch = time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 // TimeLogEncoder writes binary time log records (TLGnnnnn.BIN) in the
 // layout of a header. It is the inverse of TimeLogDecoder: decoding what
-// it writes gives back the records, except for their Offset, Issue and
-// SkippedBytes, which describe the file read.
+// it writes gives back the records, except for their Offset, which
+// describes the file read.
 type TimeLogEncoder struct {
 	header *TimeLogHeader
 	w      *bufio.Writer

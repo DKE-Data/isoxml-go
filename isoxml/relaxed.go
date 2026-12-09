@@ -15,17 +15,28 @@ const DefaultMaxWarnings = 100
 // WarningKind tells what a relaxed read skipped.
 type WarningKind string
 
-// WarningDroppedAttribute means that an attribute value did not parse and
-// was dropped: the field keeps its zero value and is written as if the
-// attribute were absent.
-const WarningDroppedAttribute WarningKind = "dropped attribute"
+const (
+	// WarningDroppedAttribute means that an attribute value did not parse
+	// and was dropped: the field keeps its zero value and is written as if
+	// the attribute were absent.
+	WarningDroppedAttribute WarningKind = "dropped attribute"
+	// WarningSkippedRecord means that a time log record could not be read
+	// whole and was skipped (see TimeLogRecordError).
+	WarningSkippedRecord WarningKind = "skipped record"
+)
 
 // Warning is a problem that a relaxed read skipped instead of failing.
 type Warning struct {
 	Kind WarningKind
-	// File is the path of the XML file in the transfer set.
+	// File is the path of the XML file in the transfer set, or of the
+	// binary file for a skipped record. It is empty for a record of a
+	// decoder made with NewTimeLogDecoder.
 	File string
-	// Line and Column locate the end of the element's start tag in File.
+	// Record is the number of a skipped record, counting from 1 and
+	// including the broken records.
+	Record int
+	// Line and Column locate the end of the element's start tag in File,
+	// for a dropped attribute.
 	Line, Column int
 	// Element is the element name, such as "DPD".
 	Element string
@@ -38,6 +49,12 @@ type Warning struct {
 
 // String describes the warning with its location.
 func (w Warning) String() string {
+	if w.Kind == WarningSkippedRecord {
+		if w.File == "" {
+			return fmt.Sprintf("%s: %v", w.Kind, w.Err)
+		}
+		return fmt.Sprintf("%s: %s: %v", w.File, w.Kind, w.Err)
+	}
 	return fmt.Sprintf("%s:%d:%d: %s: %s %s=%q: %v", w.File, w.Line, w.Column, w.Kind, w.Element, w.Attribute, w.Value, w.Err)
 }
 
@@ -115,8 +132,15 @@ func (w *Warnings) String() string {
 // headers, which OpenTimeLog reads, are read strictly: an attribute of a
 // header that does not parse fails OpenTimeLog with
 // ErrInvalidTimeLogHeader, so that opening a time log again warns of
-// nothing and changes no shared state. w may be nil to drop the warnings. Without Relaxed, an attribute that does not parse
-// fails the read with ErrParsingXML.
+// nothing and changes no shared state. w may be nil to drop the warnings.
+// Without Relaxed, an attribute that does not parse fails the read with
+// ErrParsingXML.
+//
+// Passed to OpenTimeLog or NewTimeLogDecoder, Relaxed makes the decoder
+// skip a record that cannot be read whole and add a WarningSkippedRecord
+// to w, instead of returning a *TimeLogRecordError. A relaxed set does not
+// relax its time logs: OpenTimeLog takes the option itself, so that
+// decoders running at the same time can each have their own Warnings.
 func Relaxed(w *Warnings) ReadOption {
 	return func(o *readOptions) {
 		o.relaxed = true

@@ -17,7 +17,10 @@ time as signed `byte` and `int`; `GoldenDump` prints them unsigned, as the
 Go decoder types them. The bits are the same.
 
 `TestTimeLog_MatchesJavaDecoder` in `isoxml/time_log_golden_test.go`
-compares the Go decoder and scaling with these files.
+compares the Go decoder and scaling with these files, up to the first
+record Java found damaged (stray bytes, an undeclared value index or a
+cut-off record). The Go decoder reads records by their layout and does not
+resynchronise like Java, so it fails on that record instead.
 
 ## How the files were made
 

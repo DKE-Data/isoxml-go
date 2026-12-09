@@ -3,7 +3,7 @@ module github.com/DKE-Data/isoxml-go/efdi
 go 1.25.7
 
 require (
-	github.com/DKE-Data/isoxml-go v0.0.7-0.20261203224141-e402344317d2
+	github.com/DKE-Data/isoxml-go v0.0.7-0.20261209084520-f3d87d7fb66d
 	github.com/google/go-cmp v0.7.0
 	github.com/stretchr/testify v1.11.1
 	google.golang.org/protobuf v1.36.12

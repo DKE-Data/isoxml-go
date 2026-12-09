@@ -131,9 +131,9 @@ Every pull request that changes the library adds a line under
   decode binary time logs (TLG). The header parser keeps which position
   values each record stores and which the header fixes. The decoder streams
   `TimeLogRecord`s (time, position, DDI and raw value of each logged value)
-  through `Next` or the `Records` iterator, with bounded memory. Like
-  IO-Tool's decoder, it resynchronises after damaged bytes and reports
-  damaged records with a `TimeLogIssue` instead of failing.
+  through `Next` or the `Records` iterator, with bounded memory, reading
+  every record by the header's layout (see Changed: earlier pseudo-versions
+  resynchronised like IO-Tool's decoder).
   `TimeLogTime.Time` resolves daylight saving transitions as Java does.
   `PositionField` names the position values; `ErrInvalidTimeLogHeader`,
   `ErrReadingTimeLog` and `ErrNotTimeLog` report failures.
@@ -206,6 +206,46 @@ Every pull request that changes the library adds a line under
 
 ### Changed
 
+- **Breaking** (against earlier `main` pseudo-versions; the decoder has not
+  been released): `TimeLogDecoder` reads every record of a binary time log by
+  the layout of its header, in file order, whatever its time. It no longer
+  resynchronises like IO-Tool's Java decoder, which took a record more than
+  three days after the previous one, or more than an hour earlier on the
+  same day, for damage and skipped bytes until a later record fitted; a
+  task paused over a weekend or a clock set back lost or garbled records.
+  A record that cannot be read whole is now an error, not a record with an
+  issue:
+  - `Next` returns a `*TimeLogRecordError` (record number, byte offset and
+    `TimeLogIssueTruncated` or `TimeLogIssueValueIndex`), which wraps
+    `ErrInvalidTimeLogRecord`. `Next` may be called again after it: it goes
+    on after a record with a value index the header lacks, reading it to
+    the end its value count gives, and returns `io.EOF` after a truncated
+    record. `Records` stops at the first error, as before.
+  - `isoxml.Relaxed(&warnings)`, passed to `OpenTimeLog` or
+    `NewTimeLogDecoder` (both now take `...ReadOption`), skips such records
+    instead and adds a `WarningSkippedRecord` warning (with the new
+    `Warning.Record`) for each, capped like the other warnings. A set read
+    with `Relaxed` does not relax its time logs.
+  - `TimeLogRecord.Issue`, `TimeLogRecord.SkippedBytes`,
+    `TimeLogIssueSkippedBytes`, `TimeLogIssueSameTime` and
+    `TimeLogIssueEarlierTime` are removed; repeated and earlier times are
+    ordinary records. `HasTime` is true on every decoded record.
+
+  Migration: drop checks of `rec.Issue`. Code that kept going past damaged
+  records, such as a count of complete records, either handles the
+  `*TimeLogRecordError` (`errors.As`) and calls `Next` again, or opens the
+  time log with `OpenTimeLog(ref, isoxml.Relaxed(&warnings))`. Code that
+  returns the error of `Records` now rejects damaged files that used to
+  decode. To report a repeated or earlier time, as IO-Tool's validator
+  does, compare each record's `Time` with the previous record's. A damaged
+  file whose stray bytes Java skipped now gives an error at those bytes,
+  usually `TimeLogIssueValueIndex`; stray bytes misalign every later
+  record, and a value count that runs past the end of the file ends the
+  decoding, so the rest of the file is lost.
+- **efdi:** reads binary time logs with the root `isoxml.TimeLogDecoder`,
+  which now decodes by layout, instead of its own layout decoder, and
+  requires the root module at that change. The output, errors and warnings
+  are unchanged.
 - **efdi:** **Breaking:** the conversions between ISOXML and EFDI no longer
   reproduce the bugs of IO-Tool's Java converter; they follow ISO 11783-10
   and the EFDI model, so their output changes and broken input that Java
@@ -217,8 +257,8 @@ Every pull request that changes the library adds a line under
     satellites as unsigned bytes, and converts an empty binary file to a
     `TimeLog` without records. It reads the records of a binary time log by
     their layout: a record more than three days after the previous one, or
-    earlier than it, is converted, where the decoder's resynchronisation,
-    like Java's, took it for damage and skipped it.
+    earlier than it, is converted, where IO-Tool's Java decoder's
+    resynchronisation took it for damage and skipped it.
   - `FromTaskDataSet` fails, naming the time log and the record or DLV,
     where Java ended the time log early, left it out or read 0: on a
     truncated record or a value index the header lacks, a parameter group

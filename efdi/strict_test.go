@@ -180,9 +180,9 @@ func TestFromTaskDataSet_BrokenRecordsFail(t *testing.T) {
 }
 
 // A time log is read by its layout: a record more than three days after
-// the previous one, or earlier than it, is a valid record, which the
-// decoder's resynchronisation (as IO-Tool's Java decoder does it) would
-// take for damage.
+// the previous one, or earlier than it, is a valid record, which IO-Tool's
+// Java decoder, and isoxml.TimeLogDecoder before it read by layout, took
+// for damage.
 func TestFromTaskDataSet_RecordTimesNeedNotIncrease(t *testing.T) {
 	const header = `<TIM A="" D="4"><PTN A="" B="" D=""/><DLV A="0001" B="" C="DET1"/></TIM>`
 	h, err := isoxml.ParseTimeLogHeader(strings.NewReader(header))
@@ -299,7 +299,6 @@ func (s *writtenSet) records(t *testing.T) (*isoxml.TimeLogHeader, []*isoxml.Tim
 	var recs []*isoxml.TimeLogRecord
 	for rec, err := range isoxml.NewTimeLogDecoder(h, bytes.NewReader(s.files["TLG00001.BIN"])).Records() {
 		require.NoError(t, err)
-		require.Empty(t, rec.Issue)
 		recs = append(recs, rec)
 	}
 	return h, recs
