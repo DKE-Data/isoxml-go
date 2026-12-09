@@ -236,6 +236,10 @@ Every pull request that changes the library adds a line under
   time log with `OpenTimeLog(ref, isoxml.Relaxed(&warnings))`. A damaged
   file whose stray bytes Java skipped now gives an error at those bytes,
   usually `TimeLogIssueValueIndex`.
+- **efdi:** reads binary time logs with the root `isoxml.TimeLogDecoder`,
+  which now decodes by layout, instead of its own layout decoder, and
+  requires the root module at that change. The output, errors and warnings
+  are unchanged.
 - **efdi:** **Breaking:** the conversions between ISOXML and EFDI no longer
   reproduce the bugs of IO-Tool's Java converter; they follow ISO 11783-10
   and the EFDI model, so their output changes and broken input that Java
