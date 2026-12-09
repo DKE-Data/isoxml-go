@@ -520,8 +520,10 @@ var ErrNotTimeLog = errors.New("binary file is not a time log")
 
 // OpenTimeLog reads the header of a time log listed by BinaryFiles and
 // opens its binary file for decoding. The header counts against the XML
-// limit set with WithMaxXMLBytes. Close the decoder when done.
-func (s *TaskDataSet) OpenTimeLog(ref *BinaryFileReference) (*TimeLogDecoder, error) {
+// limit set with WithMaxXMLBytes. Of the options, only Relaxed applies; it
+// relaxes the decoding of the records, not the header (see Relaxed). Close
+// the decoder when done.
+func (s *TaskDataSet) OpenTimeLog(ref *BinaryFileReference, opts ...ReadOption) (*TimeLogDecoder, error) {
 	if ref.Kind != BinaryFileKindTimeLog {
 		return nil, fmt.Errorf("%w: %s", ErrNotTimeLog, ref.Name)
 	}
@@ -543,7 +545,8 @@ func (s *TaskDataSet) OpenTimeLog(ref *BinaryFileReference) (*TimeLogDecoder, er
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrReadingFile, err)
 	}
-	d := NewTimeLogDecoder(header, f)
+	d := NewTimeLogDecoder(header, f, opts...)
 	d.closer = f
+	d.file = ref.BinaryPath
 	return d, nil
 }

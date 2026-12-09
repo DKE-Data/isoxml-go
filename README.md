@@ -112,9 +112,14 @@ binary file, one at a time, so memory use does not grow with the file. Each
 record has its time, its position and the raw value of each logged DDI.
 `DescribeDataLogValue` resolves a value column to its device element, device
 process data and value presentation, and `Scaling.Apply` turns a raw value
-into a display value. The decoder and the scaling match IO-Tool's Java
-implementation, including how damaged files are read; the doc comments of
-`TimeLogDecoder` and `ScalingOf` list the few deliberate differences.
+into a display value. The decoder reads every record by the layout of the
+header, whatever its time: unlike IO-Tool's Java decoder, it does not take a
+gap of days or a clock set back for damage. A record that cannot be read
+whole, cut off or with a value index the header lacks, is a
+`*TimeLogRecordError`; pass `isoxml.Relaxed(&warnings)` to `OpenTimeLog` to
+skip such records with a warning instead. The scaling matches IO-Tool's Java
+implementation; the doc comment of `ScalingOf` lists the few deliberate
+differences.
 
 ```go
 func printTimeLog(set *isoxml.TaskDataSet, ref *isoxml.BinaryFileReference, loc *time.Location, dictionary isoxml.DDILookup) error {

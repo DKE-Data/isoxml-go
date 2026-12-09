@@ -63,7 +63,6 @@ func TestParseTimeLogHeader_WithoutPosition(t *testing.T) {
 	rec, err := isoxml.NewTimeLogDecoder(h, bytes.NewReader(data)).Next()
 	require.NoError(t, err)
 	assert.Equal(t, []isoxml.TimeLogValue{{Index: 0, DDI: 0x43, Raw: 7}}, rec.Values)
-	assert.Empty(t, rec.Issue)
 }
 
 func TestParseTimeLogHeader_Errors(t *testing.T) {
@@ -92,33 +91,91 @@ func TestTimeLogDecoder_EmptyBinary(t *testing.T) {
 	assert.NoError(t, dec.Close())
 }
 
-func TestTimeLogDecoder_TruncatedTime(t *testing.T) {
-	h := mustHeader(t, fullHeader)
-	rec, err := isoxml.NewTimeLogDecoder(h, bytes.NewReader([]byte{1, 2, 3})).Next()
-	require.NoError(t, err)
-	assert.False(t, rec.HasTime)
-	assert.Equal(t, isoxml.TimeLogIssueTruncated, rec.Issue)
-
-	// After a first record, leftover bytes without a plausible time are a
-	// truncated record without a time, too.
-	data := tlgBytes(nil).time(10, 0).fullPosition(1, 2).values()
-	data = append(data, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF)
-	var recs []*isoxml.TimeLogRecord
-	for rec, err := range isoxml.NewTimeLogDecoder(h, bytes.NewReader(data)).Records() {
-		require.NoError(t, err)
-		recs = append(recs, rec)
-	}
-	require.Len(t, recs, 2)
-	assert.False(t, recs[1].HasTime)
-	assert.Equal(t, isoxml.TimeLogIssueTruncated, recs[1].Issue)
-	assert.Equal(t, 3, recs[1].SkippedBytes)
+// requireRecordError asserts that err is the *TimeLogRecordError for the
+// record and offset with the issue.
+func requireRecordError(t *testing.T, err error, record int, offset int64, issue isoxml.TimeLogIssue) {
+	t.Helper()
+	require.ErrorIs(t, err, isoxml.ErrInvalidTimeLogRecord)
+	var recErr *isoxml.TimeLogRecordError
+	require.ErrorAs(t, err, &recErr)
+	assert.Equal(t, isoxml.TimeLogRecordError{Record: record, Offset: offset, Issue: issue}, *recErr)
 }
 
-func TestTimeLogDecoder_OffsetsAndSkippedBytes(t *testing.T) {
+func TestTimeLogDecoder_TruncatedRecord(t *testing.T) {
+	h := mustHeader(t, fullHeader)
+	dec := isoxml.NewTimeLogDecoder(h, bytes.NewReader([]byte{1, 2, 3}))
+	_, err := dec.Next()
+	requireRecordError(t, err, 1, 0, isoxml.TimeLogIssueTruncated)
+	assert.EqualError(t, err, "invalid time log record: record 1 at byte 0: truncated record")
+	_, err = dec.Next()
+	require.ErrorIs(t, err, io.EOF)
+
+	// Bytes after the last record that do not make a whole record.
+	data := tlgBytes(nil).time(10, 0).fullPosition(1, 2).values()
+	first := int64(len(data))
+	data = append(data, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF)
+	dec = isoxml.NewTimeLogDecoder(h, bytes.NewReader(data))
+	rec, err := dec.Next()
+	require.NoError(t, err)
+	assert.Equal(t, isoxml.TimeLogTime{Days: 10}, rec.Time)
+	_, err = dec.Next()
+	requireRecordError(t, err, 2, first, isoxml.TimeLogIssueTruncated)
+	_, err = dec.Next()
+	require.ErrorIs(t, err, io.EOF)
+}
+
+func TestTimeLogDecoder_ValueIndexTheHeaderLacks(t *testing.T) {
+	h := mustHeader(t, `<TIM A="" D="4"><DLV A="0043" B="" C="DET-1"/></TIM>`)
+	data := tlgBytes(nil).time(10, 1000).values([2]int32{0, 1})
+	second := int64(len(data))
+	data = data.time(10, 2000).values([2]int32{0, 2}, [2]int32{1, 3}, [2]int32{0, 4})
+	third := int64(len(data))
+	data = data.time(10, 3000).values([2]int32{0, 5})
+
+	dec := isoxml.NewTimeLogDecoder(h, bytes.NewReader(data))
+	rec, err := dec.Next()
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), rec.Offset)
+	_, err = dec.Next()
+	requireRecordError(t, err, 2, second, isoxml.TimeLogIssueValueIndex)
+	// The broken record is read to the end its value count gives.
+	rec, err = dec.Next()
+	require.NoError(t, err)
+	assert.Equal(t, third, rec.Offset)
+	assert.Equal(t, isoxml.TimeLogTime{Days: 10, Milliseconds: 3000}, rec.Time)
+	assert.Equal(t, []isoxml.TimeLogValue{{Index: 0, DDI: 0x43, Raw: 5}}, rec.Values)
+	_, err = dec.Next()
+	require.ErrorIs(t, err, io.EOF)
+
+	// When the file ends inside the rest of the record, the decoding ends.
+	data = tlgBytes(nil).time(10, 1000).values([2]int32{1, 1}, [2]int32{0, 2})
+	dec = isoxml.NewTimeLogDecoder(h, bytes.NewReader(data[:len(data)-2]))
+	_, err = dec.Next()
+	requireRecordError(t, err, 1, 0, isoxml.TimeLogIssueValueIndex)
+	_, err = dec.Next()
+	require.ErrorIs(t, err, io.EOF)
+}
+
+func TestTimeLogDecoder_RecordsStopsAtABrokenRecord(t *testing.T) {
+	h := mustHeader(t, `<TIM A="" D="4"/>`)
+	data := tlgBytes(nil).time(1, 1).values().time(1, 2).values([2]int32{0, 1}).time(1, 3).values()
+	var got []int32
+	var gotErr error
+	for rec, err := range isoxml.NewTimeLogDecoder(h, bytes.NewReader(data)).Records() {
+		if err != nil {
+			gotErr = err
+			continue
+		}
+		got = append(got, rec.Time.Milliseconds)
+	}
+	assert.Equal(t, []int32{1}, got)
+	requireRecordError(t, gotErr, 2, 7, isoxml.TimeLogIssueValueIndex)
+}
+
+func TestTimeLogDecoder_Offsets(t *testing.T) {
 	h := mustHeader(t, `<TIM A="" D="4"><DLV A="0043" B="" C="DET-1"/></TIM>`)
 	data := tlgBytes(nil).time(10, 1000).values([2]int32{0, 1})
 	first := len(data)
-	data = append(data, 0xEE, 0xEE)
 	data = data.time(10, 2000).values()
 
 	dec := isoxml.NewTimeLogDecoder(h, bytes.NewReader(data))
@@ -127,9 +184,7 @@ func TestTimeLogDecoder_OffsetsAndSkippedBytes(t *testing.T) {
 	assert.Equal(t, int64(0), rec.Offset)
 	rec, err = dec.Next()
 	require.NoError(t, err)
-	assert.Equal(t, int64(first+2), rec.Offset)
-	assert.Equal(t, 2, rec.SkippedBytes)
-	assert.Equal(t, isoxml.TimeLogIssueSkippedBytes, rec.Issue)
+	assert.Equal(t, int64(first), rec.Offset)
 	assert.Equal(t, isoxml.TimeLogTime{Days: 10, Milliseconds: 2000}, rec.Time)
 	_, err = dec.Next()
 	assert.ErrorIs(t, err, io.EOF)
@@ -297,8 +352,8 @@ func TestTimeLogDecoder_BoundedHeap(t *testing.T) {
 	count := 0
 	for rec, err := range dec.Records() {
 		require.NoError(t, err)
-		if rec.Issue != "" || len(rec.Values) != 2 {
-			t.Fatalf("record %d: issue %q, %d values", count, rec.Issue, len(rec.Values))
+		if len(rec.Values) != 2 {
+			t.Fatalf("record %d: %d values", count, len(rec.Values))
 		}
 		count++
 		if count%50_000 == 0 {
@@ -318,16 +373,37 @@ func FuzzTimeLogDecoder(f *testing.F) {
 	f.Add([]byte{})
 	h := mustHeader(f, fullHeader)
 	f.Fuzz(func(t *testing.T, data []byte) {
+		// Strict, going on after each broken record, and relaxed give the
+		// same records.
+		var strict []*isoxml.TimeLogRecord
 		dec := isoxml.NewTimeLogDecoder(h, bytes.NewReader(data))
-		n := 0
-		for rec, err := range dec.Records() {
+		broken := 0
+		for n := 0; ; n++ {
+			require.LessOrEqual(t, n, len(data))
+			rec, err := dec.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			var recErr *isoxml.TimeLogRecordError
+			if errors.As(err, &recErr) {
+				broken++
+				require.LessOrEqual(t, recErr.Offset, int64(len(data)))
+				continue
+			}
 			require.NoError(t, err)
 			require.LessOrEqual(t, rec.Offset, int64(len(data)))
 			for _, v := range rec.Values {
 				require.Less(t, v.Index, len(h.DDIs))
 			}
-			n++
-			require.LessOrEqual(t, n, len(data))
+			strict = append(strict, rec)
 		}
+		var w isoxml.Warnings
+		var relaxed []*isoxml.TimeLogRecord
+		for rec, err := range isoxml.NewTimeLogDecoder(h, bytes.NewReader(data), isoxml.Relaxed(&w)).Records() {
+			require.NoError(t, err)
+			relaxed = append(relaxed, rec)
+		}
+		require.Equal(t, strict, relaxed)
+		require.Equal(t, broken, w.Len())
 	})
 }

@@ -82,25 +82,22 @@ func loadGolden(t *testing.T, fixture string) goldenFile {
 	return g
 }
 
-// javaIssue maps the record errors of IO-Tool's TimeLogEntry to TimeLogIssue.
-func javaIssue(t *testing.T, s string) isoxml.TimeLogIssue {
+// javaDamaged reports whether IO-Tool's Java decoder found a record
+// damaged: after stray bytes it had skipped ("Invalid entry found"), with a
+// value index the header lacks, or cut off. The Go decoder reads records by
+// their layout and does not skip bytes, so from the first such record on
+// the two read different records. The Java errors for a record with the
+// same or an earlier time than the previous one describe valid records.
+func javaDamaged(t *testing.T, s string) bool {
 	t.Helper()
 	switch {
-	case s == "":
-		return ""
-	case s == "Invalid entry found":
-		return isoxml.TimeLogIssueSkippedBytes
-	case s == "Same timestamp as before":
-		return isoxml.TimeLogIssueSameTime
-	case strings.HasSuffix(s, "ms earlier timestamp than before"):
-		return isoxml.TimeLogIssueEarlierTime
-	case s == "Input data incomplete":
-		return isoxml.TimeLogIssueTruncated
-	case s == "Input data invalid":
-		return isoxml.TimeLogIssueValueIndex
+	case s == "", s == "Same timestamp as before", strings.HasSuffix(s, "ms earlier timestamp than before"):
+		return false
+	case s == "Invalid entry found", s == "Input data invalid", s == "Input data incomplete":
+		return true
 	}
 	t.Fatalf("unknown Java record error %q", s)
-	return ""
+	return false
 }
 
 func positionOf(p isoxml.TimeLogPosition) goldenPosition {
@@ -153,7 +150,8 @@ func goldenValues(t *testing.T, values [][3]json.Number) []goldenValue {
 
 // TestTimeLog_MatchesJavaDecoder decodes every TLG of the fixtures that have
 // binary time logs and compares each record with what IO-Tool's Java decoder
-// produced: time, position, raw values, issues, scaling and scaled values.
+// produced, up to the first record Java found damaged: time, position, raw
+// values, scaling and scaled values.
 func TestTimeLog_MatchesJavaDecoder(t *testing.T) {
 	for _, fixture := range []string{"kverneland-imt-timelog", "synthetic-timelog"} {
 		t.Run(fixture, func(t *testing.T) {
@@ -202,23 +200,38 @@ func compareTimeLog(t *testing.T, set *isoxml.TaskDataSet, ref *isoxml.BinaryFil
 		assert.Equal(t, col.Decimals, src.Scaling.NumberOfDecimals, "DLV %d", col.DLV)
 	}
 
+	// Java's records up to the first it found damaged are the records read
+	// by the layout; strictly, that record is the first error.
+	intact := slices.IndexFunc(want.Records, func(r goldenRecord) bool { return javaDamaged(t, r.Issue) })
+	if intact < 0 {
+		intact = len(want.Records)
+	}
 	var got []*isoxml.TimeLogRecord
+	var gotErr error
 	for rec, err := range dec.Records() {
-		require.NoError(t, err)
+		if err != nil {
+			gotErr = err
+			break
+		}
 		got = append(got, rec)
 	}
 	require.NotEmpty(t, want.Records)
-	require.Len(t, got, len(want.Records))
-	for i := range want.Records {
+	require.Len(t, got, intact)
+	if intact < len(want.Records) {
+		var recErr *isoxml.TimeLogRecordError
+		require.ErrorAs(t, gotErr, &recErr)
+		assert.Equal(t, intact+1, recErr.Record)
+	} else {
+		require.NoError(t, gotErr)
+	}
+	for i := range intact {
 		w, rec := &want.Records[i], got[i]
-		require.Equal(t, w.Days != nil, rec.HasTime, "record %d", i)
-		if rec.HasTime {
-			assert.Equal(t, *w.Days, rec.Time.Days, "record %d", i)
-			assert.Equal(t, w.MS, rec.Time.Milliseconds, "record %d", i)
-			assertTime(t, w.UTC, rec.Time, time.UTC, i)
-			assertTime(t, w.Local, rec.Time, zone, i)
-		}
-		assert.Equal(t, javaIssue(t, w.Issue), rec.Issue, "record %d", i)
+		require.NotNil(t, w.Days, "record %d", i)
+		require.True(t, rec.HasTime, "record %d", i)
+		assert.Equal(t, *w.Days, rec.Time.Days, "record %d", i)
+		assert.Equal(t, w.MS, rec.Time.Milliseconds, "record %d", i)
+		assertTime(t, w.UTC, rec.Time, time.UTC, i)
+		assertTime(t, w.Local, rec.Time, zone, i)
 		assert.Equal(t, w.Position, positionOf(rec.Position), "record %d", i)
 		assert.Equal(t, goldenValues(t, w.Values), valuesOf(rec, sources), "record %d", i)
 		for _, v := range rec.Values {

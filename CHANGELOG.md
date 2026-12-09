@@ -206,6 +206,36 @@ Every pull request that changes the library adds a line under
 
 ### Changed
 
+- **Breaking:** `TimeLogDecoder` reads every record of a binary time log by
+  the layout of its header, in file order, whatever its time. It no longer
+  resynchronises like IO-Tool's Java decoder, which took a record more than
+  three days after the previous one, or more than an hour earlier on the
+  same day, for damage and skipped bytes until a later record fitted; a
+  task paused over a weekend or a clock set back lost or garbled records.
+  A record that cannot be read whole is now an error, not a record with an
+  issue:
+  - `Next` returns a `*TimeLogRecordError` (record number, byte offset and
+    `TimeLogIssueTruncated` or `TimeLogIssueValueIndex`), which wraps
+    `ErrInvalidTimeLogRecord`. `Next` may be called again after it: it goes
+    on after a record with a value index the header lacks, reading it to
+    the end its value count gives, and returns `io.EOF` after a truncated
+    record. `Records` stops at the first error, as before.
+  - `isoxml.Relaxed(&warnings)`, passed to `OpenTimeLog` or
+    `NewTimeLogDecoder` (both now take `...ReadOption`), skips such records
+    instead and adds a `WarningSkippedRecord` warning (with the new
+    `Warning.Record`) for each, capped like the other warnings. A set read
+    with `Relaxed` does not relax its time logs.
+  - `TimeLogRecord.Issue`, `TimeLogRecord.SkippedBytes`,
+    `TimeLogIssueSkippedBytes`, `TimeLogIssueSameTime` and
+    `TimeLogIssueEarlierTime` are removed; repeated and earlier times are
+    ordinary records. `HasTime` is true on every decoded record.
+
+  Migration: drop checks of `rec.Issue`. Code that kept going past damaged
+  records, such as a count of complete records, either handles the
+  `*TimeLogRecordError` (`errors.As`) and calls `Next` again, or opens the
+  time log with `OpenTimeLog(ref, isoxml.Relaxed(&warnings))`. A damaged
+  file whose stray bytes Java skipped now gives an error at those bytes,
+  usually `TimeLogIssueValueIndex`.
 - **efdi:** **Breaking:** the conversions between ISOXML and EFDI no longer
   reproduce the bugs of IO-Tool's Java converter; they follow ISO 11783-10
   and the EFDI model, so their output changes and broken input that Java

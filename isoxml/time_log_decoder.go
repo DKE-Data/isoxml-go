@@ -59,27 +59,37 @@ func resolveWallClock(wall time.Time, loc *time.Location) time.Time {
 	return slices.MinFunc(valid, time.Time.Compare).In(loc)
 }
 
-// TimeLogIssue names something wrong with a record. The decoder keeps
-// going after every issue except TimeLogIssueTruncated, and resynchronises
-// on the next plausible record time, as IO-Tool's decoder does.
+// TimeLogIssue names why a record cannot be read whole.
 type TimeLogIssue string
 
 const (
-	// TimeLogIssueSkippedBytes: bytes before the record's time were skipped
-	// because they did not form a plausible time (see TimeLogDecoder).
-	TimeLogIssueSkippedBytes TimeLogIssue = "skipped bytes"
-	// TimeLogIssueSameTime: the record has the same time as the previous one.
-	TimeLogIssueSameTime TimeLogIssue = "same time as previous record"
-	// TimeLogIssueEarlierTime: the record is earlier than the previous one
-	// on the same day.
-	TimeLogIssueEarlierTime TimeLogIssue = "earlier time than previous record"
-	// TimeLogIssueTruncated: the file ends inside the record. The record
-	// holds what was read; it is the last one.
+	// TimeLogIssueTruncated: the file ends inside the record. It is the last
+	// record.
 	TimeLogIssueTruncated TimeLogIssue = "truncated record"
-	// TimeLogIssueValueIndex: a value index has no DLV in the header. The
-	// record holds the values before it; decoding resumes after it.
+	// TimeLogIssueValueIndex: a value index has no DLV in the header.
+	// Decoding goes on after the record, whose end its value count gives.
 	TimeLogIssueValueIndex TimeLogIssue = "value index out of range"
 )
+
+// TimeLogRecordError is a record of a binary time log that cannot be read
+// whole. It wraps ErrInvalidTimeLogRecord.
+type TimeLogRecordError struct {
+	// Record is the number of the record in the file, counting from 1 and
+	// including the broken records.
+	Record int
+	// Offset is the byte offset of the record in the file.
+	Offset int64
+	Issue  TimeLogIssue
+}
+
+func (e *TimeLogRecordError) Error() string {
+	return fmt.Sprintf("%v: record %d at byte %d: %s", ErrInvalidTimeLogRecord, e.Record, e.Offset, e.Issue)
+}
+
+// Unwrap returns ErrInvalidTimeLogRecord.
+func (e *TimeLogRecordError) Unwrap() error {
+	return ErrInvalidTimeLogRecord
+}
 
 // TimeLogValue is one logged value of a record.
 type TimeLogValue struct {
@@ -93,21 +103,17 @@ type TimeLogValue struct {
 
 // TimeLogRecord is one record of a binary time log.
 type TimeLogRecord struct {
-	// Offset is the byte offset of the record's time in the binary file.
+	// Offset is the byte offset of the record in the binary file.
 	Offset int64
-	// HasTime is false only for a truncated last record whose time could
-	// not be read.
+	// HasTime is true for every record the decoder returns. The encoder
+	// rejects a record without a time.
 	HasTime bool
 	Time    TimeLogTime
 	// Position holds the logged position values and those the header
-	// fixes, as far as they were read.
+	// fixes.
 	Position TimeLogPosition
 	// Values are the logged values in file order.
 	Values []TimeLogValue
-	// Issue is empty for a well-formed record.
-	Issue TimeLogIssue
-	// SkippedBytes is the number of bytes skipped before the record's time.
-	SkippedBytes int
 }
 
 // Value returns the raw value logged for the DLV with the given index. When
@@ -126,31 +132,37 @@ func (r *TimeLogRecord) Value(index int) (int32, bool) {
 //
 // Each record is the time (int32 milliseconds, uint16 days), the position
 // values the header logs, a uint8 value count and that many pairs of a
-// uint8 DLV index and an int32 value, all little-endian.
+// uint8 DLV index and an int32 value, all little-endian. The decoder reads
+// every record by this layout, in file order, whatever its time: records
+// may repeat a time, go back in time or jump ahead by days, as a task paused
+// over a weekend or a clock set back does.
 //
-// The decoder matches IO-Tool's Java decoder record for record, including
-// damaged files, with three differences: it accepts a header without a PTN,
-// it decodes a file without any complete record instead of rejecting it,
-// and it rejects a header with an invalid DDI or fixed position value
-// instead of reading it as zero. After the first record, a record's time is accepted only
-// if its day is the previous record's day or up to three days later, and,
-// on the same day, it is at most an hour earlier. Otherwise the decoder
-// skips one byte at a time until such a time follows, and reports
-// TimeLogIssueSkippedBytes.
+// A record that cannot be read whole is a *TimeLogRecordError: one cut off
+// by the end of the file, and one with a value index that the header lacks.
+// With Relaxed, the decoder skips such a record instead and adds a warning.
 type TimeLogDecoder struct {
-	header  *TimeLogHeader
-	r       *bufio.Reader
-	closer  io.Closer
-	offset  int64
-	last    TimeLogTime
-	hasLast bool
-	done    bool
+	header *TimeLogHeader
+	r      *bufio.Reader
+	closer io.Closer
+	offset int64
+	// record is the number of records begun, broken ones included.
+	record int
+	done   bool
+
+	relaxed  bool
+	warnings *Warnings
+	// file names the binary file in warnings.
+	file string
 }
 
 // NewTimeLogDecoder decodes the binary records in r with the layout header
-// defines.
-func NewTimeLogDecoder(header *TimeLogHeader, r io.Reader) *TimeLogDecoder {
-	return &TimeLogDecoder{header: header, r: bufio.NewReader(r)}
+// defines. Of the options, only Relaxed applies.
+func NewTimeLogDecoder(header *TimeLogHeader, r io.Reader, opts ...ReadOption) *TimeLogDecoder {
+	var o readOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return &TimeLogDecoder{header: header, r: bufio.NewReader(r), relaxed: o.relaxed, warnings: o.warnings}
 }
 
 // Header returns the header the decoder decodes with.
@@ -167,13 +179,34 @@ func (d *TimeLogDecoder) Close() error {
 	return d.closer.Close()
 }
 
-// errShortRead marks the end of the input inside a field.
-var errShortRead = errors.New("short read")
+var (
+	// errShortRead marks the end of the input inside a field.
+	errShortRead = errors.New("short read")
+	// errValueIndex marks a value index that the header lacks.
+	errValueIndex = errors.New("value index out of range")
+)
 
-// Next returns the next record, or io.EOF after the last one. Damaged
-// records are returned with an Issue, not as errors; errors are I/O errors
-// of the underlying reader.
+// Next returns the next record, or io.EOF after the last one.
+//
+// A record that cannot be read whole gives a *TimeLogRecordError. Next may
+// be called again after it: it goes on with the following record, or
+// returns io.EOF after a truncated record. With Relaxed, Next skips such
+// records and adds a warning for each. Any other error is an I/O error of
+// the underlying reader, wrapped in ErrReadingTimeLog, and ends the
+// decoding.
 func (d *TimeLogDecoder) Next() (*TimeLogRecord, error) {
+	for {
+		rec, err := d.next()
+		var recErr *TimeLogRecordError
+		if d.relaxed && errors.As(err, &recErr) {
+			d.warnings.add(&Warning{Kind: WarningSkippedRecord, File: d.file, Record: recErr.Record, Err: err})
+			continue
+		}
+		return rec, err
+	}
+}
+
+func (d *TimeLogDecoder) next() (*TimeLogRecord, error) {
 	if d.done {
 		return nil, io.EOF
 	}
@@ -184,6 +217,7 @@ func (d *TimeLogDecoder) Next() (*TimeLogRecord, error) {
 		}
 		return nil, fmt.Errorf("%w: %w", ErrReadingTimeLog, err)
 	}
+	d.record++
 	rec := &TimeLogRecord{Offset: d.offset}
 	err := d.readTime(rec)
 	if err == nil {
@@ -193,18 +227,21 @@ func (d *TimeLogDecoder) Next() (*TimeLogRecord, error) {
 		err = d.readValues(rec)
 	}
 	switch {
+	case err == nil:
+		return rec, nil
 	case errors.Is(err, errShortRead):
-		rec.Issue = TimeLogIssueTruncated
 		d.done = true
-	case err != nil:
+		return nil, &TimeLogRecordError{Record: d.record, Offset: rec.Offset, Issue: TimeLogIssueTruncated}
+	case errors.Is(err, errValueIndex):
+		return nil, &TimeLogRecordError{Record: d.record, Offset: rec.Offset, Issue: TimeLogIssueValueIndex}
+	default:
 		d.done = true
 		return nil, fmt.Errorf("%w: %w", ErrReadingTimeLog, err)
 	}
-	return rec, nil
 }
 
 // Records iterates over the remaining records. It stops after the first
-// error.
+// error, a *TimeLogRecordError included.
 func (d *TimeLogDecoder) Records() iter.Seq2[*TimeLogRecord, error] {
 	return func(yield func(*TimeLogRecord, error) bool) {
 		for {
@@ -226,67 +263,19 @@ const (
 	dopResolution float32 = 0.1
 
 	timeSize = 6
-	// maxEarlierMilliseconds is how much earlier than the previous record a
-	// record on the same day may be before the decoder resynchronises.
-	maxEarlierMilliseconds = 3_600_000
-	// maxLaterDays is how many days after the previous record a record may
-	// be before the decoder resynchronises.
-	maxLaterDays = 3
 )
 
 func (d *TimeLogDecoder) readTime(rec *TimeLogRecord) error {
-	for {
-		b, err := d.r.Peek(timeSize)
-		if len(b) < timeSize {
-			if errors.Is(err, io.EOF) {
-				return errShortRead
-			}
-			return err
-		}
-		t := TimeLogTime{
-			Milliseconds: int32(binary.LittleEndian.Uint32(b)), //nolint:gosec // G115: the field is a signed int32
-			Days:         binary.LittleEndian.Uint16(b[4:]),
-		}
-		if !d.hasLast || d.plausible(t) {
-			if _, err := d.r.Discard(timeSize); err != nil {
-				return err
-			}
-			rec.Offset = d.offset
-			d.offset += timeSize
-			d.accept(rec, t)
-			return nil
-		}
-		if _, err := d.r.Discard(1); err != nil {
-			return err
-		}
-		d.offset++
-		rec.SkippedBytes++
+	b, err := d.read(timeSize)
+	if err != nil {
+		return err
 	}
-}
-
-func (d *TimeLogDecoder) plausible(t TimeLogTime) bool {
-	days, lastDays := int(t.Days), int(d.last.Days)
-	if days < lastDays || days > lastDays+maxLaterDays {
-		return false
-	}
-	// int32 arithmetic on purpose: it wraps like the Java decoder's.
-	return days != lastDays || t.Milliseconds >= d.last.Milliseconds-maxEarlierMilliseconds
-}
-
-func (d *TimeLogDecoder) accept(rec *TimeLogRecord, t TimeLogTime) {
 	rec.HasTime = true
-	rec.Time = t
-	switch {
-	case rec.SkippedBytes > 0:
-		rec.Issue = TimeLogIssueSkippedBytes
-	case !d.hasLast:
-	case t == d.last:
-		rec.Issue = TimeLogIssueSameTime
-	case t.Days == d.last.Days && t.Milliseconds < d.last.Milliseconds:
-		rec.Issue = TimeLogIssueEarlierTime
+	rec.Time = TimeLogTime{
+		Milliseconds: int32(binary.LittleEndian.Uint32(b)), //nolint:gosec // G115: the field is a signed int32
+		Days:         binary.LittleEndian.Uint16(b[4:]),
 	}
-	d.last = t
-	d.hasLast = true
+	return nil
 }
 
 func (d *TimeLogDecoder) read(n int) ([]byte, error) {
@@ -372,6 +361,10 @@ func (p *TimeLogPosition) copyField(from *TimeLogPosition, field PositionField) 
 
 const valuePairSize = 5
 
+// readValues reads the value count and the values. A value index that the
+// header lacks fails with errValueIndex after the rest of the record is
+// read, so that the next record follows; when the file ends inside the
+// rest, the decoding ends after the record.
 func (d *TimeLogDecoder) readValues(rec *TimeLogRecord) error {
 	b, err := d.read(1)
 	if err != nil {
@@ -381,21 +374,31 @@ func (d *TimeLogDecoder) readValues(rec *TimeLogRecord) error {
 	if count > 0 {
 		rec.Values = make([]TimeLogValue, 0, count)
 	}
+	badIndex := false
 	for range count {
 		b, err := d.read(valuePairSize)
 		if err != nil {
+			if badIndex && errors.Is(err, errShortRead) {
+				d.done = true
+				return errValueIndex
+			}
 			return err
 		}
 		index := int(b[0])
 		if index >= len(d.header.DDIs) {
-			rec.Issue = TimeLogIssueValueIndex
-			return nil
+			badIndex = true
+		}
+		if badIndex {
+			continue
 		}
 		rec.Values = append(rec.Values, TimeLogValue{
 			Index: index,
 			DDI:   d.header.DDIs[index],
 			Raw:   int32(binary.LittleEndian.Uint32(b[1:])), //nolint:gosec // G115: the field is a signed int32
 		})
+	}
+	if badIndex {
+		return errValueIndex
 	}
 	return nil
 }

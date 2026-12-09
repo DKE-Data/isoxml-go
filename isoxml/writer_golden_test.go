@@ -84,9 +84,6 @@ func assertWriterMatchesJava(t *testing.T, java fs.FS) {
 		require.NoError(t, err)
 		for rec, err := range dec.Records() {
 			require.NoError(t, err)
-			require.NotEqual(t, isoxml.TimeLogIssueTruncated, rec.Issue)
-			require.NotEqual(t, isoxml.TimeLogIssueSkippedBytes, rec.Issue)
-			require.NotEqual(t, isoxml.TimeLogIssueValueIndex, rec.Issue)
 			require.NoError(t, enc.Encode(rec))
 		}
 		require.NoError(t, dec.Close())
