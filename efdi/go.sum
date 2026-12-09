@@ -1,5 +1,5 @@
-github.com/DKE-Data/isoxml-go v0.0.7-0.20261209083031-ea1e71deab14 h1:lm+i9YvvWSip4CMnlEy5VhwswD3jhl/yzH7bPuEccY4=
-github.com/DKE-Data/isoxml-go v0.0.7-0.20261209083031-ea1e71deab14/go.mod h1:F6T7NmzRpH7urQmjP5FTotwed2yw5zZVjX5u1/FR0Xo=
+github.com/DKE-Data/isoxml-go v0.0.7-0.20261209084520-f3d87d7fb66d h1:f+1YQgtQ0DjkGue9K6ebZYW2YeBSkqdt4dJ2EmmpVIk=
+github.com/DKE-Data/isoxml-go v0.0.7-0.20261209084520-f3d87d7fb66d/go.mod h1:F6T7NmzRpH7urQmjP5FTotwed2yw5zZVjX5u1/FR0Xo=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
